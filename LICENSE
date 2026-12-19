@@ -1,0 +1,18 @@
+Copyright (c) 2026 Ashrigg Software LLC. All rights reserved.
+
+This software is proprietary. Your use of it is governed by the terms at
+https://ashrigg.com/terms. If you do not accept those terms, do not
+install or use the software.
+
+Except as those terms allow, you may not copy, modify or redistribute
+the software, and you may not reverse engineer, decompile or
+disassemble it.
+
+In the ashrigg/ashrigg repository, a folder with its own LICENSE file is
+under that file instead:
+examples/ (MIT-0, for the examples that file names), and
+deploy/helm/ashrigg-builder/ and devcontainer-features/src/ashrigg/
+(each adds a permission to copy and modify its files).
+
+Third-party components keep their own licenses. Their notices are in
+THIRD_PARTY_LICENSES, attached to each release.

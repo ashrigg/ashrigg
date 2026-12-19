@@ -1,0 +1,85 @@
+{{- if .Values.nodeProfiles.install }}
+# Writes the profiles on every node in an init container, then holds only
+# an unprivileged pause container, so nothing privileged or with the
+# node's / mounted keeps running. The init container needs hostPath
+# (and privileged for AppArmor), so the DaemonSet goes in
+# nodeProfiles.namespace, apart from the builds.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-profiles
+  namespace: {{ .Values.nodeProfiles.namespace }}
+  labels: {{- include "ashrigg-builder.labels" . | nindent 4 }}
+data:
+  ashrigg-build.json: |
+{{ .Files.Get "files/ashrigg-build.json" | indent 4 }}
+  ashrigg-build.apparmor: |
+{{ .Files.Get "files/ashrigg-build.apparmor" | indent 4 }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ .Release.Name }}-profiles
+  namespace: {{ .Values.nodeProfiles.namespace }}
+  labels: {{- include "ashrigg-builder.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/component: profiles, app.kubernetes.io/instance: {{ .Release.Name }}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/component: profiles, app.kubernetes.io/instance: {{ .Release.Name }}}
+    spec:
+      initContainers:
+      - name: install
+        image: {{ .Values.nodeProfiles.image }}
+        securityContext: {privileged: {{ .Values.nodeProfiles.appArmor }}}
+        command: [/bin/sh, -c]
+        args:
+        - |
+          set -e
+          mkdir -p /kubelet-seccomp/profiles
+          cp /profiles/ashrigg-build.json /kubelet-seccomp/profiles/ashrigg-build.json
+          {{- if .Values.nodeProfiles.appArmor }}
+          # The node's own apparmor_parser, abstractions and tunables (an
+          # image's would not match the node's AppArmor).
+          if [ -d /sys/kernel/security/apparmor ] && chroot /host sh -c "command -v apparmor_parser" >/dev/null 2>&1; then
+            case $(chroot /host apparmor_parser --version | head -1 | sed "s/.*version //") in
+              [0-3].*) sed "/^abi /d; /^  userns,/d" /profiles/ashrigg-build.apparmor ;;
+              *) cat /profiles/ashrigg-build.apparmor ;;
+            esac > /host/etc/apparmor.d/ashrigg-build
+            chroot /host apparmor_parser -r -W /etc/apparmor.d/ashrigg-build
+            echo "AppArmor profile ashrigg-build loaded"
+          else
+            echo "no AppArmor here: profile skipped"
+          fi
+          {{- end }}
+        volumeMounts:
+        - {name: profiles, mountPath: /profiles}
+        # Not below /host (the node's /, with AppArmor): the runtime would make
+        # its mount point in the node's root filesystem, read-only on COS.
+        - {name: seccomp, mountPath: /kubelet-seccomp}
+        {{- if .Values.nodeProfiles.appArmor }}
+        - {name: securityfs, mountPath: /sys/kernel/security}
+        - {name: host, mountPath: /host}
+        {{- end }}
+      containers:
+      - name: pause
+        image: {{ .Values.nodeProfiles.pauseImage }}
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65535
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+          seccompProfile: {type: RuntimeDefault}
+        resources:
+          requests: {cpu: 1m, memory: 4Mi}
+          limits: {memory: 16Mi}
+      volumes:
+      - {name: profiles, configMap: {name: {{ .Release.Name }}-profiles}}
+      - {name: seccomp, hostPath: {path: /var/lib/kubelet/seccomp, type: DirectoryOrCreate}}
+      {{- if .Values.nodeProfiles.appArmor }}
+      - {name: securityfs, hostPath: {path: /sys/kernel/security}}
+      - {name: host, hostPath: {path: /}}
+      {{- end }}
+{{- end }}

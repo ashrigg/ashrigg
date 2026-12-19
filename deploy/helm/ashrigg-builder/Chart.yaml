@@ -1,0 +1,11 @@
+apiVersion: v2
+name: ashrigg-builder
+description: Unprivileged `ashrigg build` and `push` in Kubernetes pods, and Ashrigg Cluster's licensed build
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+home: https://ashrigg.com
+maintainers:
+  - name: Ashrigg Software LLC
+    email: support@ashrigg.com
+    url: https://ashrigg.com

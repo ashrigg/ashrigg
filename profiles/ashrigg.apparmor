@@ -1,0 +1,25 @@
+# AppArmor profile for Ashrigg on hosts that restrict unprivileged user
+# namespaces (Ubuntu 23.10 and later: kernel.apparmor_restrict_unprivileged_userns=1).
+# It confines nothing (flags=(unconfined)); it only allows the user
+# namespaces `ashrigg run`, `--snapshot` and `compose` create, as Ubuntu's
+# own profiles do for crun, runc, slirp4netns and podman. Programs Ashrigg
+# starts stay under it unless a profile of their own attaches to them.
+#
+# It attaches to root-owned directories only: one a user can write (their
+# ~/.local/bin) would let that user put any program there and create user
+# namespaces, undoing the restriction for the whole host (#209). For a
+# binary elsewhere, install.sh as a user writes a copy attached to that
+# exact path, named ashrigg-uid-UID, for root to load.
+#
+# Install (as root):
+#   install -m 644 packaging/apparmor/ashrigg /etc/apparmor.d/ashrigg
+#   apparmor_parser -r /etc/apparmor.d/ashrigg
+abi <abi/4.0>,
+include <tunables/global>
+
+profile ashrigg /{usr/,usr/local/,opt/ashrigg/}bin/ashrigg flags=(unconfined) {
+  userns,
+
+  # Site-specific additions and overrides. See local/README for details.
+  include if exists <local/ashrigg>
+}

@@ -1,0 +1,58 @@
+# Ashrigg
+
+> Ashrigg (`ashrigg`, alias `ashr`) builds OCI container images from a project's lockfiles, without a Dockerfile or a Docker daemon: each locked package becomes its own verified, reproducible layer. It also runs images rootless (`run`, `compose`, opt-in snapshots that start a service faster), pushes them, lists and checks what is in them, and serves the Docker API for Testcontainers and other Docker clients.
+
+Every page below is plain Markdown in the user guide. Each page's `sh` blocks are run against the binary as a release check, so they match it (all but a few that need a cluster, a cloud account or another operating system). For a command's options as the binary prints them, run `ashrigg COMMAND --help`.
+
+## Guides
+
+- [Get started](getting-started.md): install, build and run a first image
+- [Install](install.md): install Ashrigg
+- [Build an existing project](first-build.md): build an existing project, with a Dockerfile (`init`) or from its lockfiles alone
+- [Move a Docker project to Ashrigg](move-from-docker.md): move a Docker and Compose project over, end to end
+- [Run an image](run.md): run it: `run`, `-d` and `--snapshot`
+- [Start services faster with snapshots](snapshots.md): start a service faster from a snapshot, here, on other hosts and in pods
+- [Push an image to a registry](push.md): push to a registry: `login`, credentials, platforms, SBOMs
+- [Build behind a company mirror or proxy](mirrors.md): build behind a company mirror or proxy
+- [Build and push in CI](ci.md): build in CI: the Action, GitLab and other systems
+- [Build and push on other CI systems](ci-systems.md): Jenkins, Azure Pipelines, CircleCI, Bitbucket Pipelines or Buildkite
+- [Deploy to Kubernetes](kubernetes.md): deploy to Kubernetes
+- [Deploy beyond Kubernetes](deploy.md): deploy to Cloud Run, ECS on Fargate or Container Apps
+- [Run a Compose project](compose.md): run a Compose project: what `compose` reads, and what it warns about or refuses
+- [Use Ashrigg with dev containers](devcontainers.md): use Ashrigg inside a dev container, and build its image
+- [List and check what is in an image](sbom-and-audit.md): list what is in an image, and check it for vulnerabilities
+- [Fix a problem](troubleshooting.md): fix a problem, from the message Ashrigg prints
+- [Troubleshoot Ashrigg Cluster](cluster-troubleshooting.md): fix a problem with Ashrigg Cluster: the build Job, activation, capture and restore pods
+- [Docker commands in Ashrigg](from-docker.md): find the Ashrigg command for a Docker command
+- [Decide when to keep Docker](when-to-keep-docker.md): decide when Docker is still the better tool
+- [Configure a build with ashrigg.yaml](configuration.md): set every `ashrigg.yaml` key, for when detection needs help
+- [Lockfiles Ashrigg reads and writes](lockfiles.md): which lockfile versions Ashrigg reads, and which lock files to commit
+
+## Languages
+
+- [Python](languages/python.md): Python projects, from source to a running image, with or without a Dockerfile
+- [Node.js](languages/nodejs.md): Node.js, TypeScript and Bun projects
+- [Java and Kotlin](languages/java.md): Java and Kotlin projects (Maven and Gradle)
+- [Go](languages/go.md): Go projects
+- [Rust](languages/rust.md): Rust projects
+- [C# and F#](languages/dotnet.md): C# and F# projects
+- [Ruby](languages/ruby.md): Ruby projects
+- [PHP](languages/php.md): PHP projects
+- [C and C++](languages/c-cpp.md): C and C++ projects
+- [Static sites](languages/static-sites.md): static sites and single-page apps
+
+## The Docker API service
+
+- [Serve the Docker API without Docker](api-service.md): start the service and point a first client at it
+- [Run Testcontainers tests without Docker](testcontainers.md): run Testcontainers tests with no Docker installed
+- [Use the Docker API service on Windows and macOS](api-service-windows-macos.md): use it on Windows and macOS
+- [Secure the Docker API service](api-service-security.md): decide who can use it, and lock it down
+- [Clients that work with the Docker API service](api-service-clients.md): see which clients work
+- [What the Docker API service serves](api-service-endpoints.md): see which requests it serves
+- [Build and commit images through the Docker API service](api-service-build.md): build and commit images through it
+- [How the Docker API service differs from Docker](api-service-differences.md): know how it differs from Docker
+
+## Reference
+
+- [Command reference](reference/README.md): look up a command: every option, its output and its errors
+- [Glossary](glossary.md): find what a word means

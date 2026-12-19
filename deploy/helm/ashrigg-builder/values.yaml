@@ -1,0 +1,128 @@
+# The settings of Ashrigg's builds in a pod, tested on kind, AKS and GKE,
+# and its build settings on EKS too. README.md has the steps.
+
+# The builder image: Ashrigg, git, kubectl and CRIU, with Python for sdists
+# and make for build scripts; add other tools (Node.js for node.build) in
+# an image FROM it.
+image:
+  repository: ""
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Secrets (kubernetes.io/dockerconfigjson) in the release's namespace
+# for pulling the builder image from a private registry, as in a pod spec:
+#   imagePullSecrets: [{name: regcred}]
+imagePullSecrets: []
+
+# The namespace's pod security level, as its label:
+#   baseline:   user namespace, the Localhost seccomp profile and
+#               procMount Unmasked: confined steps and Python bytecode,
+#               the same image as a workstation's (Kubernetes 1.35 on).
+#   restricted: user namespace and the Localhost seccomp profile:
+#               confined steps, no Python bytecode (a notice).
+# Label the release's namespace to match, once (the chart doesn't own it):
+#   kubectl label namespace NS pod-security.kubernetes.io/enforce=baseline
+podSecurity: baseline
+
+# Installs the Localhost seccomp profile (and the AppArmor profile, on
+# nodes with AppArmor) on every node by a DaemonSet. It needs hostPath
+# and, for AppArmor, a privileged container: off where the platform team
+# installs the profiles itself (or uses the Security Profiles Operator).
+nodeProfiles:
+  install: true
+  # Not the builds' namespace: `baseline` refuses hostPath and privileged.
+  namespace: kube-system
+  # The image that writes the profiles, by digest: needs sh and, for
+  # AppArmor, apparmor_parser matching the node's AppArmor version. It runs
+  # once per node start, as an init container.
+  image: ubuntu:24.04@sha256:24737cef17f4e22b1977df7d9a05e77c4e28b7da5b8911f8d8ccda136bf3573c
+  # What stays running afterwards: unprivileged, no capabilities, nothing
+  # of the node's mounted.
+  pauseImage: registry.k8s.io/pause:3.10@sha256:ee6521f290b2168b6e0935a181d4cff9be1ac3f505666ef0e3c98fae8199917a
+  appArmor: true
+  # SELinux nodes (RHEL, Rocky, Bottlerocket): container_engine_t for
+  # bytecode.
+  seLinuxType: ""
+
+# A registry credential (a docker config.json Secret) for pushes.
+registryAuth:
+  secretName: ""
+
+# One example Job, built and pushed when the chart installs. Most users
+# render the Job from their CI instead.
+job:
+  enabled: false
+  # A git repository and revision to build, cloned into the pod.
+  repository: ""
+  revision: ""
+  # The project's directory inside the repository (a monorepo's service:
+  # services/api); empty: the repository's top.
+  directory: ""
+  # The reference to push.
+  reference: ""
+  activeDeadlineSeconds: 3600
+  resources: {}
+
+# Ashrigg Cluster, a paid licence. Off: the Job
+# runs the free `ashrigg build` and `push`, which need no licence. On:
+# it runs `ashrigg-cluster build` (the builder image needs that name, a
+# link to ashrigg), which checks the licence before it clones anything.
+# Without a licence, Cluster works under its free allowance on a cluster
+# of up to 5 nodes, and warns past 5. On adds a ServiceAccount and a
+# ClusterRole (get namespace kube-system, list nodes: the cluster's ID and
+# node count), so the install needs the right to create one; the builder
+# image needs kubectl, else the Job warns that it can't count the nodes.
+cluster:
+  enabled: false
+  # The Secret holding the licence file, mounted read-only and named in
+  # ASHRIGG_LICENSE. Empty: the free allowance.
+  #   kubectl create secret generic ashrigg-license --from-file=license=FILE
+  licenseSecret: ""
+  licenseKey: license
+  # The licence service a licensed cluster past the free allowance
+  # activates with once (ASHRIGG_LICENSE_SERVICE): Ashrigg's own. Empty
+  # means the same address, built into the binary. A cluster that can't
+  # reach it activates offline. The token it answers is kept in the Secret ashrigg-cluster-token
+  # of the release's namespace, which the chart makes empty and keeps on
+  # uninstall, one shared by every release there (a Role: get and patch
+  # that Secret only). A site with no
+  # connection: `ashrigg license activate --request FILE`, then
+  # `--response FILE`.
+  licenseService: "https://licenses.ashrigg.com"
+  # A Cluster Job refuses any build step this pod can't confine (no user
+  # namespaces: `hostUsers: false` unset or ignored, Kubernetes before
+  # 1.33) instead of running it unconfined with a warning
+  # (ASHRIGG_REQUIRE_SANDBOX=1). True lets such steps run unconfined: a
+  # project's build scripts then run beside the Job's ServiceAccount token
+  # (the cluster ID, the token Secret, the capture Roles), the licence
+  # (its signature can use and release the licence's slots) and the push
+  # credential. A plain Job (cluster.enabled false) is unaffected.
+  allowUnconfinedSteps: false
+  # Capture the built image in this cluster (`--k8s-snapshot`) and push its
+  # process snapshot. Adds a Role in snapshot.namespace
+  # (pods: create, get, list, watch, delete; pods/exec: create) and one in
+  # the Job's namespace (get and patch the restore ConfigMap the chart makes). The capture
+  # namespace's Pod Security level must be `privileged`; label it once:
+  #   kubectl label namespace ashrigg-snapshots pod-security.kubernetes.io/enforce=privileged
+  # The builder image also needs kubectl and CRIU (the pod kit is made
+  # from its CRIU, as `push --k8s-snapshot` makes it from the host's).
+  snapshot:
+    enabled: false
+    namespace: ashrigg-snapshots
+    # A pull secret in that namespace for the capture pod, which runs the
+    # pushed image and mounts the builder image; empty when the nodes can
+    # pull both without one.
+    pullSecret: ""
+    # A ValidatingAdmissionPolicy (Kubernetes 1.30 or later; cluster-scoped,
+    # so the install needs the right to create one) that admits from the
+    # ServiceAccount only the capture pod's shape: its own user namespace,
+    # no host namespaces or hostPath, no token, CRIU's capabilities only.
+    # Without it the Role can start any pod in that `privileged` namespace,
+    # root on a node included. A second policy limits its exec into and
+    # deletion of pods there to capture pods (`ashrigg-capture-*`); off,
+    # the ServiceAccount may also exec into restore pods. Off only if you
+    # accept both.
+    admissionPolicy: true
+    # The restore Deployment goes to this ConfigMap (key manifest.yaml) in
+    # the Job's namespace; default <release>-restore.
+    configMap: ""

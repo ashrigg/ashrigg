@@ -1,0 +1,714 @@
+name: Ashrigg build and push
+description: >
+  Builds an OCI image with Ashrigg (no Docker daemon, no Dockerfile) and
+  pushes it, with the shared layer cache and the Go/Rust compile cache kept in
+  an OCI registry (GHCR through the workflow's token by default). Takes
+  docker/build-push-action's context, file, tags, push, build-args, target and load;
+  a Dockerfile without ashrigg.yaml is translated by `ashrigg init`.
+  When Ashrigg cannot build the project and there is a Dockerfile, it
+  builds with docker/build-push-action instead (`fallback`).
+inputs:
+  context:
+    description: Project directory (build-push-action's `context`; a path, not a Git URL). Empty uses `path`.
+    default: ""
+  file:
+    description: Dockerfile to translate with `ashrigg init` when the context has no ashrigg.yaml. Default <context>/Dockerfile.
+    default: ""
+  tags:
+    description: Image references, newline- or comma-separated. Pushed with `push`; the first names a `load`ed image.
+    default: ""
+  push:
+    description: Push every reference in `tags`.
+    default: "false"
+  load:
+    description: Load the image into the runner's Docker (a `docker load` of Ashrigg's archive; Docker only receives the image).
+    default: "false"
+  build-args:
+    description: NAME=VALUE lines for the Dockerfile's ARGs, given to `ashrigg init`. Only with a Dockerfile translated here.
+    default: ""
+  platforms:
+    description: linux/amd64 and linux/arm64 (the runner's architecture when empty, as Docker's builds), comma- or newline-separated; several make one image index. Other platforms go to the Docker fallback.
+    default: ""
+  cache-from:
+    description: Ignored with a warning by Ashrigg, which uses its own registry caches (layer-cache, compile-cache); passed to the Docker fallback.
+    default: ""
+  cache-to:
+    description: As cache-from.
+    default: ""
+  target:
+    description: The Dockerfile stage to translate (`ashrigg init --target`, as docker build --target). Only with a Dockerfile translated here.
+    default: ""
+  labels:
+    description: Not supported by Ashrigg (Docker fallback, else refused).
+    default: ""
+  secrets:
+    description: Not supported by Ashrigg (Docker fallback, else refused).
+    default: ""
+  outputs:
+    description: Not supported by Ashrigg (Docker fallback, else refused); use push or load.
+    default: ""
+  fallback:
+    description: >
+      When Ashrigg cannot build the project (an input it does not support,
+      a Dockerfile `ashrigg init` cannot translate, or a failed Ashrigg
+      build) and there is a Dockerfile, build with docker/setup-buildx-action
+      and docker/build-push-action from the same inputs, with a warning and the
+      reason in the job summary. `false` fails the step instead.
+    default: "true"
+  sbom:
+    description: >
+      Attach an SPDX SBOM to each pushed image (`push --sbom`): an OCI referrer,
+      so the image's digest does not change; registries without the referrers
+      API (GHCR) get it under the tag `sha256-<digest>`.
+    default: "true"
+  provenance:
+    description: >
+      Attach a build provenance statement to each pushed image (`push
+      --provenance`: in-toto, SLSA Provenance v1, unsigned, naming this
+      workflow run as the builder) as an OCI referrer, like `sbom`;
+      `ashrigg verify` checks an image against it.
+    default: "true"
+  audit:
+    description: >
+      Audit the image's packages (application packages, the base's Debian and
+      Alpine packages) against a downloaded copy of OSV (`ashrigg audit`; no
+      package name leaves the runner) and list the findings in the job summary.
+      The copy is kept with actions/cache. `false` turns it off.
+    default: "true"
+  audit-fail-on:
+    description: >
+      Fail on a finding at this level or above: low, medium, high, critical or
+      malicious (findings of unknown level count too); nothing is pushed then.
+      Empty only reports.
+    default: ""
+  audit-include-unfixed:
+    description: >
+      With audit-fail-on, fail on findings without a fixed version too (by
+      default they are listed in the summary and do not fail).
+    default: "false"
+  path:
+    description: Project directory (the older name of `context`).
+    default: .
+  image:
+    description: Image reference to push (the older single-reference form of `tags` with `push`).
+    default: ""
+  registry:
+    description: Registry host for the caches and the login.
+    default: ghcr.io
+  username:
+    description: Registry user. Defaults to the workflow's actor.
+    default: ${{ github.actor }}
+  password:
+    description: "Registry password or token. Defaults to the workflow's GITHUB_TOKEN (needs `packages: write` to push)."
+    default: ${{ github.token }}
+  layer-cache:
+    description: Repository[:tag] of the shared layer cache. Default <registry>/<owner>/<repo>/ashrigg-layers:<tag>, where <tag> is the default branch (the current branch when this job writes the caches). `none` disables it.
+    default: ""
+  compile-cache:
+    description: Repository[:tag] of the Go/Rust compile cache. Default <registry>/<owner>/<repo>/ashrigg-compile:<tag>, <tag> as for layer-cache. `none` disables it.
+    default: ""
+  push-caches:
+    description: >
+      Push new cache entries: `auto` (only for pushes to the default branch, since
+      a cache writer is trusted by every later build), `true` or `false`.
+    default: auto
+  version:
+    description: >
+      Release of Ashrigg to download (a tag such as v1.0.0, or `latest`, the
+      newest release that is not a pre-release), its SHA-256 checked against
+      the release's SHA256SUMS. Empty: the release the action's ref names
+      (`@v1.0.0` that release, `@v1` the newest v1 release); for any other
+      ref, or a local `uses: ./`, built from the action's own source with
+      cargo (cached) where it has one, else `latest`. `source` builds from it.
+      A binary given in `ashrigg`, or built from source, is not checked
+      against SHA256SUMS.
+    default: ""
+  release-token:
+    description: >
+      Token for the action's releases: none is needed for a public
+      repository's; a private repository's need a token that can read it.
+      Empty downloads without `gh`.
+    default: ${{ github.token }}
+  ashrigg:
+    description: Path to an ashrigg binary (overrides `version`).
+    default: ""
+outputs:
+  digest:
+    description: Manifest digest of the built image (the image index's with the Docker fallback, as build-push-action reports it).
+    value: ${{ steps.build.outputs.digest || steps.docker.outputs.digest }}
+  pushed:
+    description: The pushed repositories with the image's digest (repository@sha256:...), one line per tag (empty without a push).
+    value: ${{ steps.build.outputs.pushed || steps.docker-result.outputs.pushed }}
+  builder:
+    description: "`ashrigg`, or `docker` when the fallback built the image."
+    value: ${{ steps.docker-result.outputs.builder || 'ashrigg' }}
+runs:
+  using: composite
+  steps:
+    - name: Linux runners only
+      if: runner.os != 'Linux'
+      shell: bash
+      run: |
+        echo "::error::The Ashrigg action runs on Linux runners (x86_64 and arm64): Ashrigg builds and runs Linux images, and macOS and Windows runners have no Linux containers for it or for a Docker fallback. Build there with the ashrigg binary itself (ashrigg-macos-*, ashrigg-windows-x86_64.exe: build and push), or run this job on ubuntu-24.04 or ubuntu-24.04-arm"
+        exit 1
+    # hashFiles only sees the workspace; the action may live elsewhere (remote
+    # `uses:`). Empty where the action has no source (a release's repository).
+    - name: Ashrigg source hash
+      id: source
+      if: inputs.ashrigg == '' && (inputs.version == '' || inputs.version == 'source')
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        if [ -f Cargo.toml ] && [ -d crates ]; then
+          echo "hash=$(find Cargo.toml Cargo.lock crates -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-32)" >> "$GITHUB_OUTPUT"
+        fi
+    - name: Cache the Ashrigg build
+      if: steps.source.outputs.hash != ''
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/ashrigg-target
+        key: ashrigg-${{ runner.os }}-${{ steps.source.outputs.hash }}
+    - name: Install Ashrigg
+      shell: bash
+      env:
+        ASHRIGG_BIN: ${{ inputs.ashrigg }}
+        USER_BIN: ${{ inputs.ashrigg }}
+        VERSION: ${{ inputs.version }}
+        ACTION_REPOSITORY: ${{ github.action_repository }}
+        ACTION_PATH: ${{ github.action_path }}
+        GH_TOKEN: ${{ inputs.release-token }}
+        SOURCE: ${{ github.action_path }}
+        CARGO_TARGET_DIR: ${{ runner.temp }}/ashrigg-target
+        RUST_VERSION: 1.99.0
+      run: |
+        # The action's own repository and ref, from where the runner put it
+        # (`_actions/OWNER/REPO/REF`): `github.action_repository` and
+        # `action_ref` can be empty in a composite action's steps. A local
+        # `uses: ./` has neither: the caller's repository, built from source.
+        repo= ref=
+        case "$ACTION_PATH" in
+          */_actions/*/*/*)
+            rest=${ACTION_PATH#*/_actions/}
+            repo=$(printf '%s' "$rest" | cut -d/ -f1-2)
+            ref=$(printf '%s' "$rest" | cut -d/ -f3)
+            ;;
+        esac
+        repo=${repo:-${ACTION_REPOSITORY:-$GITHUB_REPOSITORY}}
+        if [ -z "$ASHRIGG_BIN" ] && [ -z "$VERSION" ]; then
+          case "$ref" in
+            v[0-9]*.[0-9]*.[0-9]*) VERSION=$ref ;;
+            v[0-9]*) VERSION=major:$ref ;;
+            *) if [ -f "$SOURCE/Cargo.toml" ]; then VERSION=source; else VERSION=latest; fi ;;
+          esac
+        fi
+        if [ -z "$ASHRIGG_BIN" ] && [ "$VERSION" != source ]; then
+          case "$(uname -m)" in
+            x86_64) asset=ashrigg-linux-x86_64 ;;
+            aarch64) asset=ashrigg-linux-arm64 ;;
+            *) echo "::error::No Ashrigg release binary for $(uname -m): Linux x86_64 and arm64 only"; exit 1 ;;
+          esac
+          release="$RUNNER_TEMP/ashrigg-release"
+          rm -rf "$release" && mkdir -p "$release"
+          if [ "${VERSION#major:}" != "$VERSION" ]; then
+            # @v1: the newest release of that major version, not a pre-release.
+            # Without a token, gh can't call the API: the public API through curl.
+            major=${VERSION#major:}
+            newest='[.[] | select(.prerelease | not) | .tag_name | select(startswith("'"$major"'."))][0] // empty'
+            if [ -n "$GH_TOKEN" ] && command -v gh > /dev/null; then
+              VERSION=$(gh api "repos/$repo/releases?per_page=100" --jq "$newest" 2> /dev/null) || VERSION=
+            else
+              VERSION=$(curl -fsSL --retry 3 -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$repo/releases?per_page=100" | jq -r "$newest") || VERSION=
+            fi
+            [ -n "$VERSION" ] || { echo "::error::No release of $repo in $major (not a pre-release): name one in the action's version input"; exit 1; }
+          fi
+          echo "Ashrigg $VERSION from $repo"
+          if [ -n "$GH_TOKEN" ] && command -v gh > /dev/null; then
+            tag=("$VERSION")
+            [ "$VERSION" = latest ] && tag=()
+            if ! gh release download "${tag[@]}" -R "$repo" -p "$asset" -p SHA256SUMS -D "$release"; then
+              # `latest` skips pre-releases: with only those, name one.
+              pre=
+              [ "$VERSION" = latest ] && pre=$(gh api "repos/$repo/releases?per_page=100" --jq '[.[] | select(.prerelease)][0].tag_name // empty' 2> /dev/null)
+              if [ -n "$pre" ]; then
+                echo "::error::$repo has no release that is not a pre-release, so version latest finds none: name a pre-release in the action's version input (for example $pre)"
+              else
+                echo "::error::Cannot download $asset from $repo's release $VERSION (a private repository's releases need a release-token that can read it)"
+              fi
+              exit 1
+            fi
+          else
+            # No token: a public repository's release, through its download URLs.
+            case "$VERSION" in
+              latest) base="https://github.com/$repo/releases/latest/download" ;;
+              *) base="https://github.com/$repo/releases/download/$VERSION" ;;
+            esac
+            for file in "$asset" SHA256SUMS; do
+              curl -fsSL --retry 3 -o "$release/$file" "$base/$file" || { echo "::error::Cannot download $base/$file (without a release-token only a public repository's releases can be read)"; exit 1; }
+            done
+          fi
+          sums=$(grep -E "^[0-9a-f]{64}  $asset\$" "$release/SHA256SUMS") || { echo "::error::$asset is not in the release's SHA256SUMS"; exit 1; }
+          (cd "$release" && printf '%s\n' "$sums" | sha256sum -c -)
+          ASHRIGG_BIN="$release/$asset"
+        elif [ -z "$ASHRIGG_BIN" ]; then
+          # The workflows' Rust (their RUST_VERSION), not the runner's, and
+          # both Linux standard libraries: images carry the init of their platform.
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu
+          CARGO_INCREMENTAL=0 cargo "+$RUST_VERSION" build --release --locked -p ashrigg-cli --manifest-path "$SOURCE/Cargo.toml"
+          ASHRIGG_BIN="$CARGO_TARGET_DIR/release/ashrigg"
+        fi
+        mkdir -p "$RUNNER_TEMP/ashrigg-bin"
+        if [ -n "$USER_BIN" ]; then
+          # A link, so that an AppArmor profile for the binary's own path
+          # (packaging/apparmor/ashrigg) attaches to it.
+          ln -sfn "$(realpath "$ASHRIGG_BIN")" "$RUNNER_TEMP/ashrigg-bin/ashrigg"
+        else
+          install -m 0755 "$ASHRIGG_BIN" "$RUNNER_TEMP/ashrigg-bin/ashrigg"
+        fi
+        echo "$RUNNER_TEMP/ashrigg-bin" >> "$GITHUB_PATH"
+        "$RUNNER_TEMP/ashrigg-bin/ashrigg" --version
+        bin=$(realpath "$RUNNER_TEMP/ashrigg-bin/ashrigg")
+        # Ubuntu 23.10 and later let a program create user namespaces only
+        # under an AppArmor profile that allows `userns`; Ashrigg's build
+        # containers (Python bytecode, Ruby extensions, ruby.build) need
+        # them. On GitHub-hosted runners (discarded after the job) a profile
+        # for this binary, as packaging/apparmor/ashrigg (DESIGN "User
+        # namespaces on Ubuntu"). Never on other runners: the profile would
+        # outlive the job and cover a path any later job could write to.
+        if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
+          if [ "$RUNNER_ENVIRONMENT" != github-hosted ]; then
+            echo "::warning::User namespaces are restricted by AppArmor on this runner, and the action changes AppArmor only on GitHub-hosted runners. Unless a profile allows them for $bin, Ashrigg's build containers will fail: install Ashrigg with the release's ashrigg.apparmor profile as root and pass its path in the action's ashrigg input (https://ashrigg.com/docs/ashrigg/ci#use-a-self-hosted-runner)"
+          elif sudo -n true 2>/dev/null; then
+            printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile ashrigg-action %s flags=(unconfined) {\n  userns,\n}\n' \
+              "$bin" | sudo tee /etc/apparmor.d/ashrigg-action > /dev/null
+            sudo apparmor_parser -r /etc/apparmor.d/ashrigg-action
+          else
+            echo "::warning::User namespaces are restricted by AppArmor and sudo is unavailable: Ashrigg's build containers will fail (install the release's ashrigg.apparmor profile for this binary's path: https://ashrigg.com/docs/ashrigg/ci#use-a-self-hosted-runner)"
+          fi
+        fi
+    - name: Registry login and cache settings
+      shell: bash
+      env:
+        REGISTRY: ${{ inputs.registry }}
+        REGISTRY_USER: ${{ inputs.username }}
+        REGISTRY_PASSWORD: ${{ inputs.password }}
+        LAYER_CACHE: ${{ inputs.layer-cache }}
+        COMPILE_CACHE: ${{ inputs.compile-cache }}
+        PUSH_CACHES: ${{ inputs.push-caches }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      run: |
+        # A private auth file: Ashrigg's pulls, cache traffic and pushes all read it.
+        # It keeps the logins of earlier steps (docker/login-action); for the
+        # cache registry, an earlier login wins over username/password.
+        previous="${DOCKER_CONFIG:-$HOME/.docker}/config.json"
+        config="$RUNNER_TEMP/ashrigg-auth"
+        mkdir -p "$config" && chmod 700 "$config"
+        auth=$(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_PASSWORD" | base64 -w0)
+        # Through a new file: in a second use of the action in a job, $previous is this one.
+        if [ -s "$previous" ]; then
+          jq --arg registry "$REGISTRY" --arg auth "$auth" '.auths[$registry] //= {auth: $auth}' "$previous" > "$config/config.json.new"
+        else
+          printf '{"auths":{"%s":{"auth":"%s"}}}\n' "$REGISTRY" "$auth" > "$config/config.json.new"
+        fi
+        chmod 600 "$config/config.json.new" && mv "$config/config.json.new" "$config/config.json"
+        echo "DOCKER_CONFIG=$config" >> "$GITHUB_ENV"
+        # OCI repository names are lowercase; tags allow [A-Za-z0-9_.-].
+        repo=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+        sanitize() { printf '%s' "$1" | tr -c 'A-Za-z0-9_.-' '-' | cut -c1-120; }
+        branch=$(sanitize "${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}")
+        default_tag=$(sanitize "${DEFAULT_BRANCH:-main}")
+        if [ "$PUSH_CACHES" = auto ]; then
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ]; then PUSH_CACHES=true; else PUSH_CACHES=false; fi
+        fi
+        # Builds read the default branch's caches; only trusted pushes write them.
+        tag=$default_tag
+        [ "$PUSH_CACHES" = true ] && tag=$branch
+        [ -z "$LAYER_CACHE" ] && LAYER_CACHE="$REGISTRY/$repo/ashrigg-layers:$tag"
+        [ -z "$COMPILE_CACHE" ] && COMPILE_CACHE="$REGISTRY/$repo/ashrigg-compile:$tag"
+        if [ "$LAYER_CACHE" != none ]; then
+          echo "ASHRIGG_LAYER_CACHE=$LAYER_CACHE" >> "$GITHUB_ENV"
+          [ "$PUSH_CACHES" = true ] && echo "ASHRIGG_LAYER_CACHE_PUSH=1" >> "$GITHUB_ENV"
+        fi
+        if [ "$COMPILE_CACHE" != none ]; then
+          echo "ASHRIGG_COMPILE_CACHE=$COMPILE_CACHE" >> "$GITHUB_ENV"
+          [ "$PUSH_CACHES" = true ] && echo "ASHRIGG_COMPILE_CACHE_PUSH=1" >> "$GITHUB_ENV"
+        fi
+        echo "layer cache: $LAYER_CACHE; compile cache: $COMPILE_CACHE; push caches: $PUSH_CACHES"
+    # build-push-action's inputs: refuse what Ashrigg cannot do, and turn a
+    # Dockerfile without ashrigg.yaml into one with `ashrigg init`.
+    - name: Project
+      id: project
+      shell: bash
+      env:
+        CONTEXT: ${{ inputs.context }}
+        PROJECT_PATH: ${{ inputs.path }}
+        DOCKERFILE: ${{ inputs.file }}
+        BUILD_ARGS: ${{ inputs.build-args }}
+        PLATFORMS: ${{ inputs.platforms }}
+        LOAD: ${{ inputs.load }}
+        CACHE_FROM: ${{ inputs.cache-from }}
+        CACHE_TO: ${{ inputs.cache-to }}
+        TARGET: ${{ inputs.target }}
+        LABELS: ${{ inputs.labels }}
+        SECRETS: ${{ inputs.secrets }}
+        OUTPUTS: ${{ inputs.outputs }}
+        FALLBACK: ${{ inputs.fallback }}
+        TAGS: ${{ inputs.tags }}
+        IMAGE: ${{ inputs.image }}
+      run: |
+        # A delimiter no project output can contain (GitHub's advice for multi-line outputs).
+        eof=ASHRIGG_EOF_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+        project=${CONTEXT:-$PROJECT_PATH}
+        echo "path=$project" >> "$GITHUB_OUTPUT"
+        # Registries refuse capitals in a repository name, and so does
+        # Docker's build: fail here, not at the push after a whole build.
+        for ref in $(printf '%s,%s' "$TAGS" "$IMAGE" | tr ',' ' '); do
+          name=${ref%@*}
+          case ${name##*/} in *:*) name=${name%:*} ;; esac
+          repository=${name#*/}
+          case ${name%%/*} in *.*|*:*|localhost) ;; *) repository=$name ;; esac
+          if [ "$repository" != "$(printf '%s' "$repository" | tr '[:upper:]' '[:lower:]')" ]; then
+            echo "::error::$ref: repository names are lowercase in every registry, and github.repository_owner keeps its capitals; lowercase the name (https://ashrigg.com/docs/ashrigg/ci#build-and-push-with-github-actions shows how)"
+            exit 1
+          fi
+        done
+        # What Ashrigg cannot build goes to docker/build-push-action when
+        # there is a Dockerfile, unless `fallback: false`.
+        refuse() {
+          local reason=$1 fix=$2 details=${3:-}
+          if [ "$FALLBACK" != false ] && [ -f "${DOCKERFILE:-$project/Dockerfile}" ]; then
+            echo "::warning::Ashrigg cannot build this project: $reason. Building with docker/build-push-action instead (fallback: false turns this off)."
+            { echo "fallback<<$eof"; printf '%s\n' "$reason"; echo "$eof"
+              echo "fix<<$eof"; printf '%s\n' "$fix"; echo "$eof"
+              echo "details<<$eof"; printf '%s\n' "$details"; echo "$eof"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::error::$reason; $fix"
+          exit 1
+        }
+        platforms=
+        for platform in $(printf '%s' "$PLATFORMS" | tr ',' ' '); do
+          case "$platform" in
+            linux/amd64 | linux/arm64) platforms+="${platforms:+,}$platform" ;;
+            linux/arm64/v8) platforms+="${platforms:+,}linux/arm64" ;;
+            *) refuse "platforms: Ashrigg builds linux/amd64 and linux/arm64 images, not $platform" "build linux/amd64 and linux/arm64 only (https://ashrigg.com/docs/ashrigg/ci#build-for-two-platforms)" ;;
+          esac
+        done
+        echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
+        # docker load takes one platform's image, as build-push-action's docker exporter does.
+        if [ "$LOAD" = true ] && [ "${platforms//[^,]/}" != "" ]; then
+          echo "::error::load takes one platform; build $platforms without load, or load one platform"
+          exit 1
+        fi
+        for input in "labels=$LABELS" "secrets=$SECRETS" "outputs=$OUTPUTS"; do
+          [ -z "${input#*=}" ] || refuse "${input%%=*} is not supported by the Ashrigg action" "leave ${input%%=*} empty (https://ashrigg.com/docs/ashrigg/ci#choose-what-the-action-builds)"
+        done
+        [ -z "$CACHE_FROM$CACHE_TO" ] || echo "::warning::cache-from and cache-to are ignored; Ashrigg uses its registry caches (layer-cache, compile-cache)"
+        if [ -f "$project/ashrigg.yaml" ]; then
+          [ -z "$DOCKERFILE" ] || echo "::warning::$project/ashrigg.yaml exists; file ($DOCKERFILE) is not read"
+          [ -z "$BUILD_ARGS" ] || refuse "build-args apply to a Dockerfile translated by ashrigg init, and $project has an ashrigg.yaml" "drop build-args, or set the values in ashrigg.yaml"
+          [ -z "$TARGET" ] || refuse "target applies to a Dockerfile translated by ashrigg init, and $project has an ashrigg.yaml" "drop target"
+          echo "Building from $project/ashrigg.yaml"
+        elif [ -n "$DOCKERFILE" ] || [ -f "$project/Dockerfile" ]; then
+          init=(ashrigg init "$project")
+          [ -n "$DOCKERFILE" ] && init+=(-f "$DOCKERFILE")
+          [ -n "$TARGET" ] && init+=(--target "$TARGET")
+          while IFS= read -r pair; do
+            pair=$(printf '%s' "$pair" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+            [ -n "$pair" ] && init+=(--build-arg "$pair")
+          done <<< "$BUILD_ARGS"
+          echo "${init[*]}"
+          init_log="$RUNNER_TEMP/ashrigg-init.log"
+          if ! "${init[@]}" > "$init_log" 2>&1; then
+            cat "$init_log"
+            refuse "ashrigg init could not translate ${DOCKERFILE:-$project/Dockerfile}" \
+              "write $project/ashrigg.yaml by hand, or change the steps init names (https://ashrigg.com/docs/ashrigg/ci#fall-back-to-docker)" "$(tail -n 20 "$init_log")"
+          fi
+          cat "$init_log"
+          echo "generated=true" >> "$GITHUB_OUTPUT"
+          cat "$project/ashrigg.yaml"
+        else
+          [ -z "$BUILD_ARGS" ] || { echo "::error::build-args need a Dockerfile; $project has none"; exit 1; }
+          [ -z "$TARGET" ] || { echo "::error::target needs a Dockerfile; $project has none"; exit 1; }
+          echo "No ashrigg.yaml or Dockerfile in $project: Ashrigg detects the project"
+        fi
+    # With a push, one `ashrigg push` per reference builds and pushes: layers
+    # found in a layer cache on the image's registry are mounted there, never
+    # downloaded; after the first, the build is a no-change hit.
+    # The OSV copies, refreshed by the audit from the newest changes: one
+    # cache entry per day, restored from the latest.
+    - name: OSV copies
+      id: osv
+      if: inputs.audit != 'false' && steps.project.outputs.fallback == ''
+      shell: bash
+      run: |
+        echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+        echo "dir=${ASHRIGG_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/ashrigg}/osv" >> "$GITHUB_OUTPUT"
+    - name: Cache the OSV copies
+      if: steps.osv.outcome == 'success'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.osv.outputs.dir }}
+        key: ashrigg-osv-${{ runner.os }}-${{ steps.osv.outputs.day }}
+        restore-keys: ashrigg-osv-${{ runner.os }}-
+    - name: Build and push
+      id: build
+      if: steps.project.outputs.fallback == ''
+      shell: bash
+      env:
+        PROJECT: ${{ steps.project.outputs.path }}
+        IMAGE: ${{ inputs.image }}
+        TAGS: ${{ inputs.tags }}
+        PUSH: ${{ inputs.push }}
+        LOAD: ${{ inputs.load }}
+        DOCKERFILE: ${{ inputs.file }}
+        FALLBACK: ${{ inputs.fallback }}
+        PLATFORMS: ${{ steps.project.outputs.platforms }}
+        SBOM: ${{ inputs.sbom }}
+        PROVENANCE: ${{ inputs.provenance }}
+        AUDIT: ${{ inputs.audit }}
+        AUDIT_FAIL_ON: ${{ inputs.audit-fail-on }}
+        AUDIT_INCLUDE_UNFIXED: ${{ inputs.audit-include-unfixed }}
+      run: |
+        # A delimiter no project output can contain (GitHub's advice for multi-line outputs).
+        eof=ASHRIGG_EOF_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+        log="$RUNNER_TEMP/ashrigg-build.log"
+        : > "$log"
+        rm -f "$RUNNER_TEMP/ashrigg-audit.json"
+        # A failed Ashrigg build goes to the Docker fallback as in the Project
+        # step; a failed audit does not (the Docker build would not be audited).
+        trap 'status=$?
+          if [ "$status" != 0 ] && grep -q "^Error: The audit failed" "$log"; then
+            echo "::error::$(grep -m1 "^Error: The audit failed" "$log" | cut -d" " -f2-) (audit-fail-on: $AUDIT_FAIL_ON). Nothing was pushed; the job summary lists the findings."
+            exit "$status"
+          fi
+          if [ "$status" != 0 ] && [ "$FALLBACK" != false ] && [ -f "${DOCKERFILE:-$PROJECT/Dockerfile}" ]; then
+            echo "::warning::The Ashrigg build failed (exit $status). Building with docker/build-push-action instead (fallback: false turns this off)."
+            { echo "fallback=the Ashrigg build failed (exit $status)"
+              echo "fix=see the error below; https://ashrigg.com/docs/ashrigg/ci#fall-back-to-docker and https://ashrigg.com/docs/ashrigg#build-each-language list what Ashrigg builds"
+              echo "details<<$eof"; { grep -iE "error|refus|not supported" "$log" || true; } | tail -n 20; echo "$eof"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi' EXIT
+        refs=()
+        for ref in $(printf '%s' "$TAGS" | tr ',' ' '); do refs+=("$ref"); done
+        if [ -n "$IMAGE" ]; then refs=("$IMAGE" "${refs[@]}"); PUSH=true; fi
+        platform=()
+        [ -z "$PLATFORMS" ] || platform=(--platform "$PLATFORMS")
+        audit=()
+        if [ "$AUDIT" != false ]; then
+          audit=(--audit-report "$RUNNER_TEMP/ashrigg-audit.json")
+          if [ -n "$AUDIT_FAIL_ON" ]; then
+            audit+=("--audit=$AUDIT_FAIL_ON")
+            [ "$AUDIT_INCLUDE_UNFIXED" != true ] || audit+=(--audit-include-unfixed)
+          fi
+        fi
+        # The digest from Ashrigg's own file, not the log the project's tools also
+        # write to, so a project's output can't name another image; a binary without
+        # the flag: the log.
+        meta="$RUNNER_TEMP/ashrigg-metadata"
+        rm -f "$meta.push.json" "$meta.build.json"
+        metadata=false
+        # Not grep -q: its early exit would fail the pipe under pipefail.
+        ashrigg build --help | grep -- '--metadata-file' > /dev/null && metadata=true
+        sbom=()
+        [ "$SBOM" = false ] || sbom=(--sbom)
+        [ "$PROVENANCE" = false ] || sbom+=(--provenance)
+        pushed=
+        if [ "$PUSH" = true ]; then
+          [ ${#refs[@]} -gt 0 ] || { echo "::error::push needs tags"; exit 1; }
+          for ref in "${refs[@]}"; do
+            written=()
+            [ "$metadata" = false ] || written=(--metadata-file "$meta.push.json")
+            ashrigg push "$ref" "$PROJECT" "${platform[@]}" "${sbom[@]}" "${audit[@]}" "${written[@]}" 2>&1 | tee -a "$log"
+            pushed+="$(tail -1 "$log")"$'\n'
+          done
+        fi
+        if [ "$PUSH" != true ] || [ "$LOAD" = true ]; then
+          out="$RUNNER_TEMP/ashrigg-image"
+          rm -rf "$out"
+          build=(ashrigg build "$PROJECT" --out-dir "$out" -t "${refs[0]:-ashrigg-app:latest}" "${platform[@]}" "${audit[@]}")
+          [ "$LOAD" = true ] && build+=(--docker-tar "$RUNNER_TEMP/ashrigg-image.tar")
+          [ "$metadata" = false ] || build+=(--metadata-file "$meta.build.json")
+          "${build[@]}" 2>&1 | tee -a "$log"
+          # A pushed image's size comes from `push`'s [image] lines; an index has one per platform.
+          manifest=$(jq -r '.manifests[0].digest' "$out/index.json")
+          blob="$out/blobs/sha256/${manifest#sha256:}"
+          if [ "$(jq -r '.mediaType' "$blob")" = application/vnd.oci.image.index.v1+json ]; then
+            jq -r '.manifests[] | "\(.platform.os)/\(.platform.architecture) \(.digest)"' "$blob"
+          else
+            echo "- $manifest"
+          fi | while read -r name digest; do
+            prefix=; [ "$name" = - ] || prefix="$name: "
+            jq -r --arg prefix "$prefix" '"[image] \($prefix)\(.layers | length) layers, \([.layers[].size, .config.size] | add) bytes compressed (\(([.layers[].size, .config.size] | add) / 1048576 * 10 | round / 10) MiB)"' \
+              "$out/blobs/sha256/${digest#sha256:}" >> "$log"
+          done
+        fi
+        if [ "$LOAD" = true ]; then
+          docker load -i "$RUNNER_TEMP/ashrigg-image.tar"
+          for ref in "${refs[@]:1}"; do docker tag "${refs[0]}" "$ref"; done
+          rm -f "$RUNNER_TEMP/ashrigg-image.tar"
+        fi
+        # A multi-platform build's digest is its index's, not the first platform's image.
+        # Python's bytecode replaces the image [build] printed: its `[bytecode] image` line wins
+        # (it comes after [build] in a push, before it in a build with --docker-tar).
+        digest=
+        for file in "$meta.push.json" "$meta.build.json"; do
+          [ -f "$file" ] && digest=$(jq -r '."containerimage.digest"' "$file") && break
+        done
+        [ "$metadata" = true ] || for pattern in '^\[bytecode\] image index sha256:' '^\[build\] image index sha256:' '^\[bytecode\] image sha256:' ' image sha256:'; do
+          digest=$({ grep -oE "$pattern[0-9a-f]{64}" "$log" || true; } | tail -1 | grep -oE 'sha256:[0-9a-f]{64}' || true)
+          [ -z "$digest" ] || break
+        done
+        echo "digest=$digest" >> "$GITHUB_OUTPUT"
+        { echo "pushed<<$eof"; printf '%s' "$pushed"; echo "$eof"; } >> "$GITHUB_OUTPUT"
+    # The Docker fallback: build-push-action with the same inputs, from the
+    # Dockerfile, without the ashrigg.yaml `init` wrote.
+    - name: Docker fallback
+      id: fallback
+      if: steps.project.outputs.fallback != '' || steps.build.outputs.fallback != ''
+      shell: bash
+      env:
+        PROJECT: ${{ steps.project.outputs.path }}
+        GENERATED: ${{ steps.project.outputs.generated }}
+        IMAGE: ${{ inputs.image }}
+        TAGS: ${{ inputs.tags }}
+        PUSH: ${{ inputs.push }}
+        PLATFORMS: ${{ inputs.platforms }}
+      run: |
+        # A delimiter no project output can contain (GitHub's advice for multi-line outputs).
+        eof=ASHRIGG_EOF_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+        if [ "$GENERATED" = true ]; then rm -f "$PROJECT/ashrigg.yaml"; fi
+        tags=$(printf '%s' "$TAGS" | tr ',' '\n' | sed '/^[[:space:]]*$/d')
+        if [ -n "$IMAGE" ]; then tags=$(printf '%s\n%s' "$IMAGE" "$tags" | sed '/^$/d'); PUSH=true; fi
+        { echo "tags<<$eof"; printf '%s\n' "$tags"; echo "$eof"; echo "push=$PUSH"; } >> "$GITHUB_OUTPUT"
+        # Platforms other than the runner's need QEMU, as with build-push-action.
+        other=$(printf '%s' "$PLATFORMS" | tr ',' '\n' | sed '/^[[:space:]]*$/d' | grep -vx 'linux/amd64' || true)
+        if [ -n "$other" ]; then echo "qemu=true" >> "$GITHUB_OUTPUT"; fi
+        echo "Docker fallback: context $PROJECT"
+    - name: Set up QEMU (Docker fallback)
+      if: steps.fallback.outputs.qemu == 'true'
+      uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+    - name: Set up Docker Buildx (Docker fallback)
+      if: steps.fallback.outcome == 'success'
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+    - name: Build and push with Docker (fallback)
+      id: docker
+      if: steps.fallback.outcome == 'success'
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: ${{ steps.project.outputs.path }}
+        file: ${{ inputs.file }}
+        tags: ${{ steps.fallback.outputs.tags }}
+        push: ${{ steps.fallback.outputs.push }}
+        load: ${{ inputs.load }}
+        build-args: ${{ inputs.build-args }}
+        platforms: ${{ inputs.platforms }}
+        cache-from: ${{ inputs.cache-from }}
+        cache-to: ${{ inputs.cache-to }}
+        target: ${{ inputs.target }}
+        labels: ${{ inputs.labels }}
+        secrets: ${{ inputs.secrets }}
+        outputs: ${{ inputs.outputs }}
+    - name: Docker fallback result
+      id: docker-result
+      if: steps.docker.outcome == 'success'
+      shell: bash
+      env:
+        DIGEST: ${{ steps.docker.outputs.digest }}
+        TAGS: ${{ steps.fallback.outputs.tags }}
+        PUSH: ${{ steps.fallback.outputs.push }}
+        REASON: ${{ steps.project.outputs.fallback || steps.build.outputs.fallback }}
+        FIX: ${{ steps.project.outputs.fix || steps.build.outputs.fix }}
+        DETAILS: ${{ steps.project.outputs.details || steps.build.outputs.details }}
+      run: |
+        # A delimiter no project output can contain (GitHub's advice for multi-line outputs).
+        eof=ASHRIGG_EOF_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+        echo "builder=docker" >> "$GITHUB_OUTPUT"
+        pushed=
+        if [ "$PUSH" = true ]; then
+          # repository@digest per tag, as Ashrigg's `pushed`; a tag is the part after the last colon past the last slash.
+          while IFS= read -r ref; do
+            if [ -n "$ref" ]; then pushed+="$(printf '%s' "$ref" | sed -E 's#:[^:/]+$##')@$DIGEST"$'\n'; fi
+          done <<< "$TAGS"
+        fi
+        { echo "pushed<<$eof"; printf '%s' "$pushed"; echo "$eof"; } >> "$GITHUB_OUTPUT"
+        {
+          echo "### Built with docker/build-push-action (Ashrigg fallback)"
+          echo
+          echo "Ashrigg could not build this project: $REASON."
+          echo
+          echo "To build it with Ashrigg: $FIX. \`fallback: false\` makes this a failure instead."
+          if [ -n "$DETAILS" ]; then
+            echo
+            echo '```'
+            printf '%s\n' "$DETAILS"
+            echo '```'
+          fi
+          echo
+          echo "Digest: \`$DIGEST\`"
+        } >> "$GITHUB_STEP_SUMMARY"
+    # The first build's lines (later pushes of the same image are no-change
+    # builds): no comparison with other tools, only what this build measured.
+    - name: Job summary
+      if: steps.build.outcome == 'success' && steps.build.outputs.fallback == ''
+      shell: bash
+      env:
+        DIGEST: ${{ steps.build.outputs.digest }}
+        PUSHED: ${{ steps.build.outputs.pushed }}
+        PROJECT: ${{ steps.project.outputs.path }}
+      run: |
+        log="$RUNNER_TEMP/ashrigg-build.log"
+        first() { grep -m1 "^\[$1\] " "$log" | cut -d' ' -f2- || true; }
+        build=$(grep -m1 '^\[build\] ' "$log" | grep -oE 'in [0-9.]+ms' || true)
+        {
+          echo "### Ashrigg: \`$PROJECT\`"
+          echo
+          echo "| | |"
+          echo "| :--- | :--- |"
+          echo "| Digest | \`$DIGEST\` |"
+          tagged=$(grep '^\[push\] tagged ' "$log" | cut -d' ' -f3 | sed 's/.*/`&`/' | paste -sd' ' | sed 's/ /<br>/g' || true)
+          [ -n "$tagged" ] && echo "| Pushed | $tagged |"
+          # One line per platform; later pushes of the same image repeat them.
+          echo "| Image | $(grep '^\[image\] ' "$log" | cut -d' ' -f2- | awk '!seen[$0]++' | sed ':a;N;$!ba;s/\n/<br>/g') |"
+          echo "| Build | ${build#in } |"
+          [ -n "$(first build-key)" ] && echo "| Build key | $(first build-key) |"
+          echo "| Layers | $(first layers) |"
+          [ -n "$(first layer-cache)" ] && echo "| Layer cache | $(first layer-cache) |"
+          [ -n "$(first sbom)" ] && echo "| SBOM | $(first sbom) |"
+          [ -n "$(first provenance)" ] && echo "| Provenance | $(first provenance) |"
+          grep '^\[compile-cache\] ' "$log" | grep -v webdav | cut -d' ' -f2- | sed 's/.*/| Compile cache | & |/' || true
+          phases=$(first phases)
+          if [ -n "$phases" ]; then
+            echo
+            echo "| Phase | Time |"
+            echo "| :--- | ---: |"
+            printf '%s\n' $phases | sed 's/=/ | /; s/.*/| & |/'
+          fi
+        } >> "$GITHUB_STEP_SUMMARY"
+    # The audit's findings, also when they failed the build.
+    - name: Audit summary
+      if: always() && steps.osv.outcome == 'success' && steps.build.outputs.fallback == ''
+      shell: bash
+      env:
+        PROJECT: ${{ steps.project.outputs.path }}
+      run: |
+        report="$RUNNER_TEMP/ashrigg-audit.json"
+        [ -f "$report" ] || exit 0
+        {
+          echo "### Ashrigg audit: \`$PROJECT\`"
+          echo
+          jq -r --argjson multi "$(jq 'length > 1' "$report")" '
+            def rank: {"malicious": 5, "critical": 4, "high": 3, "medium": 2, "low": 1, "unknown": 0}[.];
+            to_entries[] | .key as $platform | .value as $r | ($r.findings | length) as $n |
+              (if $multi then "#### \($platform)\n" else empty end),
+              "\($n) finding(s)" + (if $n > 0 then ": " + ([$r.findings | group_by(.level)[] | {level: .[0].level, n: length}] | sort_by(-(.level | rank)) | map("\(.n) \(.level)") | join(", ")) + "; \([$r.findings[] | select(.fixed | length == 0)] | length) without a fixed version" else "" end) + ".",
+              (if $n > 0 then
+                "\n| Level | Package | Version | Advisory | Fixed in |\n| :--- | :--- | :--- | :--- | :--- |",
+                ($r.findings | sort_by(-(.level | rank), (.fixed | length == 0), .ecosystem, .package) | .[:50][] | "| \(.level) | \(.ecosystem) \(.package)\(if .base then " (base)" else "" end) | \(.version) | \(.id) | \(if (.fixed | length) > 0 then (.fixed | join(", ")) else "no fix" end) |"),
+                (if $n > 50 then "\n... and \($n - 50) more: `ashrigg audit` lists them all." else empty end)
+              else empty end),
+              "",
+              (if ($r.databases | length) > 0 then "OSV copies: " + ([$r.databases | to_entries[] | "\(.key) as of \(.value)"] | join("; ")) + "." else empty end),
+              (if ($r.not_covered | length) > 0 then "Not covered: " + ($r.not_covered | join(", ")) + "." else empty end),
+              (if ($r.undecided | length) > 0 then "Undecided (a version order not implemented): " + ($r.undecided | join(", ")) + "." else empty end),
+              ""' "$report"
+        } >> "$GITHUB_STEP_SUMMARY"

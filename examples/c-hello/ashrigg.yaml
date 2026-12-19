@@ -1,0 +1,3 @@
+app: c-hello
+runtime: cc:glibc
+entrypoint: main

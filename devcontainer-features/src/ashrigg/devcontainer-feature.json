@@ -1,0 +1,36 @@
+{
+  "id": "ashrigg",
+  "version": "1.0.0",
+  "name": "Ashrigg",
+  "description": "Installs the Ashrigg CLI, verified against its release's SHA256SUMS, with the settings `ashrigg run` needs inside a dev container.",
+  "licenseURL": "https://ashrigg.com/terms",
+  "options": {
+    "version": {
+      "type": "string",
+      "default": "latest",
+      "proposals": ["latest"],
+      "description": "The release tag to install, such as v1.0.0, or latest."
+    },
+    "url": {
+      "type": "string",
+      "default": "",
+      "description": "A base URL holding the release's files (ashrigg-linux-x86_64, ashrigg-linux-arm64, SHA256SUMS), for a mirror. Overrides version."
+    },
+    "sha256": {
+      "type": "string",
+      "default": "",
+      "description": "The binary's SHA-256, checked as well as SHA256SUMS. Set it with url, since SHA256SUMS comes from the same server; required when url is not https."
+    },
+    "criu": {
+      "type": "boolean",
+      "default": true,
+      "description": "Install CRIU, for run --snapshot, from the distribution where apt has it (snapshots on Linux 6.16 and later need CRIU 4.2 or later, and 4.2.1 fixes a bug that stopped a Java capture)."
+    }
+  },
+  "securityOpt": [
+    "seccomp=unconfined",
+    "apparmor=unconfined",
+    "systempaths=unconfined"
+  ],
+  "installsAfter": ["ghcr.io/devcontainers/features/common-utils"]
+}

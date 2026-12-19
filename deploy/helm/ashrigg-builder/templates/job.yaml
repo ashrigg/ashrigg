@@ -1,0 +1,76 @@
+{{- if .Values.job.enabled }}
+{{- if not (has .Values.podSecurity (list "baseline" "restricted")) }}
+{{- fail "podSecurity must be baseline or restricted" }}
+{{- end }}
+{{- if or (not .Values.image.repository) (not .Values.job.repository) (not .Values.job.reference) }}
+{{- fail "job.enabled needs image.repository, job.repository and job.reference" }}
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-build
+  labels: {{- include "ashrigg-builder.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ .Values.job.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels: {{- include "ashrigg-builder.labels" . | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      {{- if .Values.cluster.enabled }}
+      serviceAccountName: {{ .Release.Name }}-cluster
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- include "ashrigg-builder.podSecurity" . | nindent 6 }}
+      containers:
+      - name: build
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        env:
+        - {name: REPOSITORY, value: {{ .Values.job.repository | quote }}}
+        - {name: REVISION, value: {{ .Values.job.revision | quote }}}
+        - {name: DIRECTORY, value: {{ .Values.job.directory | quote }}}
+        - {name: REFERENCE, value: {{ .Values.job.reference | quote }}}
+        {{- if and .Values.cluster.enabled .Values.cluster.snapshot.enabled }}
+        # Values reach the script as variables, never in its text.
+        - {name: SNAPSHOT_NAMESPACE, value: {{ .Values.cluster.snapshot.namespace | quote }}}
+        - {name: MANIFEST_CONFIGMAP, value: {{ .Values.cluster.snapshot.configMap | default (printf "%s-restore" .Release.Name) | quote }}}
+        - {name: PULL_SECRET, value: {{ .Values.cluster.snapshot.pullSecret | default "" | quote }}}
+        {{- end }}
+        {{- include "ashrigg-builder.buildEnv" . | nindent 8 }}
+        securityContext:
+          {{- include "ashrigg-builder.containerSecurity" . | nindent 10 }}
+        {{- with .Values.job.resources }}
+        resources: {{- toYaml . | nindent 10 }}
+        {{- end }}
+        command: [/bin/sh, -c]
+        args:
+        - |
+          set -eu
+          mkdir -p "$HOME"
+          {{- if .Values.cluster.enabled }}
+          # Ashrigg Cluster: the licence (or the free allowance) first, then the clone, the build and the push.
+          exec ashrigg-cluster build "$REFERENCE" /work/app --git "$REPOSITORY" ${REVISION:+--revision "$REVISION"} ${DIRECTORY:+--directory "$DIRECTORY"}
+          {{- if .Values.cluster.snapshot.enabled }} \
+            --k8s-manifest /work/restore.yaml --k8s-snapshot --k8s-namespace "$SNAPSHOT_NAMESPACE" \
+            --manifest-configmap "$MANIFEST_CONFIGMAP" \
+            --k8s-key-secret {{ printf "%s-snapshot-keys" .Release.Name | quote }} ${PULL_SECRET:+--k8s-pull-secret "$PULL_SECRET"}
+          {{- end }}
+          {{- else }}
+          git clone --quiet "$REPOSITORY" /work/app && cd /work/app
+          [ -z "$REVISION" ] || git checkout --quiet "$REVISION"
+          case "/$DIRECTORY/" in */../*) echo "job.directory $DIRECTORY: name it relative to the repository's top, without .." >&2; exit 1;; esac
+          [ -z "$DIRECTORY" ] || cd "./$DIRECTORY"
+          # What the pod lacks is reported, not fatal: the build says what it does without it.
+          ashrigg doctor || echo "ashrigg doctor: see MISSING above; building anyway"
+          ashrigg build -t "$REFERENCE"
+          ashrigg push "$REFERENCE"
+          {{- end }}
+        volumeMounts:
+        {{- include "ashrigg-builder.buildMounts" . | nindent 8 }}
+      volumes:
+      {{- include "ashrigg-builder.buildVolumes" . | nindent 6 }}
+{{- end }}

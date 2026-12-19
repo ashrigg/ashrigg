@@ -1,0 +1,4 @@
+app: python-hello
+runtime: python:3.12
+entrypoint: app.py
+port: 8080

@@ -1,0 +1,136 @@
+{{- if and .Values.cluster.enabled .Values.cluster.snapshot.enabled .Values.cluster.snapshot.admissionPolicy }}
+{{- if not (.Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy") }}
+{{- fail "cluster.snapshot needs ValidatingAdmissionPolicy (Kubernetes 1.30 or later) to hold the capture namespace to the capture pod's shape. Without it, the ServiceAccount's Role can start any pod there, privileged ones included: set cluster.snapshot.admissionPolicy=false only if you accept that. Rendering offline (helm template), pass --api-versions admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy" }}
+{{- end }}
+{{/* The capture namespace is Pod Security `privileged`, and the Job's
+ServiceAccount may create pods there (cluster-rbac.yaml). This policy admits
+from that ServiceAccount only the shape of the capture pod Ashrigg makes:
+its own user namespace, no host namespaces, no ServiceAccount
+token, only emptyDir and image volumes, no init or ephemeral containers, no
+node name, taint toleration (but the two the API server adds to every pod)
+or host port, no Secret or ConfigMap in its environment, no capability
+beyond CRIU's, and no AppArmor or SELinux profile, runtime class or system
+priority class of its own.
+Pods others create there (a restore Deployment applied by hand) are not its
+concern. */}}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ .Release.Name }}-capture-pods
+  labels: {{- include "ashrigg-builder.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: [v1]
+      operations: [CREATE, UPDATE]
+      resources: [pods, pods/ephemeralcontainers]
+  matchConditions:
+  - name: the-cluster-service-account
+    expression: request.userInfo.username == "system:serviceaccount:{{ .Release.Namespace }}:{{ .Release.Name }}-cluster"
+  validations:
+  - expression: has(object.spec.hostUsers) && object.spec.hostUsers == false
+    message: a capture pod runs in its own user namespace (hostUsers false)
+  - expression: >-
+      !(has(object.spec.hostNetwork) && object.spec.hostNetwork) &&
+      !(has(object.spec.hostPID) && object.spec.hostPID) &&
+      !(has(object.spec.hostIPC) && object.spec.hostIPC)
+    message: a capture pod shares no host namespace
+  - expression: has(object.spec.automountServiceAccountToken) && object.spec.automountServiceAccountToken == false
+    message: a capture pod mounts no ServiceAccount token
+  - expression: "!has(object.spec.volumes) || object.spec.volumes.all(v, has(v.emptyDir) || has(v.image))"
+    message: a capture pod has only emptyDir and image volumes
+  - expression: "!has(object.spec.initContainers) && !has(object.spec.ephemeralContainers)"
+    message: a capture pod has no init or ephemeral containers
+  - expression: "!has(object.spec.securityContext) || !has(object.spec.securityContext.sysctls)"
+    message: a capture pod sets no sysctls
+  - expression: >-
+      !has(object.spec.nodeName) &&
+      (!has(object.spec.tolerations) || object.spec.tolerations.all(t,
+        has(t.key) && t.key in ["node.kubernetes.io/not-ready", "node.kubernetes.io/unreachable"]))
+    message: a capture pod names no node and tolerates no taint but the two every pod gets (nodeSelector is how a capture picks nodes)
+  - expression: "object.spec.containers.all(c, !has(c.ports) || c.ports.all(p, !has(p.hostPort) || p.hostPort == 0))"
+    message: a capture pod opens no host port
+  - expression: >-
+      object.spec.containers.all(c,
+        (!has(c.envFrom) || size(c.envFrom) == 0) &&
+        (!has(c.env) || c.env.all(e, !has(e.valueFrom) ||
+          !(has(e.valueFrom.secretKeyRef) || has(e.valueFrom.configMapKeyRef)))))
+    message: a capture pod reads no Secret or ConfigMap into its environment (cluster build passes none; the namespace's Secrets hold the sealed snapshots' keys)
+  - expression: >-
+      object.spec.containers.all(c,
+        !has(c.volumeDevices) &&
+        (!has(c.securityContext) || (
+          !(has(c.securityContext.privileged) && c.securityContext.privileged) &&
+          (!has(c.securityContext.procMount) || c.securityContext.procMount == "Default") &&
+          (!has(c.securityContext.capabilities) || !has(c.securityContext.capabilities.add) ||
+            c.securityContext.capabilities.add.all(cap, cap in ["SYS_ADMIN", "SYS_PTRACE", "CHECKPOINT_RESTORE", "SYS_RESOURCE"])))))
+    message: a capture pod's container is not privileged and adds only CRIU's capabilities (SYS_ADMIN, SYS_PTRACE, CHECKPOINT_RESTORE, SYS_RESOURCE)
+  # The node's defaults stand: no profile, runtime handler or system
+  # priority the pod picks itself (a cluster's default priority class, set
+  # by the API server, is not a system one).
+  - expression: >-
+      !has(object.spec.runtimeClassName) &&
+      (!has(object.spec.priorityClassName) || !object.spec.priorityClassName.startsWith("system-")) &&
+      (!has(object.spec.securityContext) ||
+        (!has(object.spec.securityContext.appArmorProfile) && !has(object.spec.securityContext.seLinuxOptions))) &&
+      object.spec.containers.all(c, !has(c.securityContext) ||
+        (!has(c.securityContext.appArmorProfile) && !has(c.securityContext.seLinuxOptions))) &&
+      (!has(object.metadata.annotations) ||
+        object.metadata.annotations.all(k, !k.startsWith("container.apparmor.security.beta.kubernetes.io/")))
+    message: a capture pod sets no AppArmor or SELinux profile, runtime class or system priority class
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ .Release.Name }}-capture-pods
+  labels: {{- include "ashrigg-builder.labels" . | nindent 4 }}
+spec:
+  policyName: {{ .Release.Name }}-capture-pods
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ .Values.cluster.snapshot.namespace }}
+{{/* The Role's exec and delete can't be held to names it doesn't know
+yet; the capture pods' names start with ashrigg-capture-, and restore Deployments run beside them in this namespace. So the Job's
+ServiceAccount execs into and deletes only capture pods. */}}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ .Release.Name }}-capture-exec
+  labels: {{- include "ashrigg-builder.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: [v1]
+      operations: [CONNECT]
+      resources: [pods/exec, pods/attach, pods/portforward]
+    - apiGroups: [""]
+      apiVersions: [v1]
+      operations: [DELETE]
+      resources: [pods]
+  matchConditions:
+  - name: the-cluster-service-account
+    expression: request.userInfo.username == "system:serviceaccount:{{ .Release.Namespace }}:{{ .Release.Name }}-cluster"
+  validations:
+  - expression: request.name.startsWith("ashrigg-capture-")
+    message: the cluster Job's ServiceAccount execs into and deletes only capture pods (ashrigg-capture-*), not the restored apps beside them
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ .Release.Name }}-capture-exec
+  labels: {{- include "ashrigg-builder.labels" . | nindent 4 }}
+spec:
+  policyName: {{ .Release.Name }}-capture-exec
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ .Values.cluster.snapshot.namespace }}
+{{- end }}

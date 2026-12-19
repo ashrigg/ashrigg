@@ -1,0 +1,155 @@
+{{- if .Values.cluster.enabled }}
+{{/* Ashrigg Cluster's ServiceAccount. Its licensing
+reads the cluster's ID (the kube-system namespace's UID) and counts its
+nodes for the free allowance: get that one namespace, list nodes. */}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Release.Name }}-cluster
+  labels: {{- include "ashrigg-builder.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Release.Namespace }}-{{ .Release.Name }}-cluster-facts
+  labels: {{- include "ashrigg-builder.labels" . | nindent 4 }}
+rules:
+- apiGroups: [""]
+  resources: [namespaces]
+  resourceNames: [kube-system]
+  verbs: [get]
+- apiGroups: [""]
+  resources: [nodes]
+  verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ .Release.Namespace }}-{{ .Release.Name }}-cluster-facts
+  labels: {{- include "ashrigg-builder.labels" . | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ .Release.Namespace }}-{{ .Release.Name }}-cluster-facts}
+subjects:
+- {kind: ServiceAccount, name: {{ .Release.Name }}-cluster, namespace: {{ .Release.Namespace }}}
+{{- if .Values.cluster.licenseSecret }}
+{{/* The licence's activation on this cluster: its token, kept in
+one Secret of the Job's namespace. The chart makes it, empty and Opaque,
+so the ServiceAccount needs no create: create can't be limited by name,
+and a Secret it made of type service-account-token would be filled with
+another ServiceAccount's token. Kept on uninstall: it holds the cluster's activation. One per
+namespace, shared by every release there (a build per app): a release
+makes it only when it is missing or its own, so a second release in the
+namespace installs beside the first. One made by anything else must be
+Opaque, as the chart's is. */}}
+{{- $token := lookup "v1" "Secret" .Release.Namespace "ashrigg-cluster-token" }}
+{{- $owner := dig "metadata" "annotations" "meta.helm.sh/release-name" "" $token }}
+{{- if and $token (ne ($token.type | default "Opaque") "Opaque") }}
+{{- fail (printf "Secret ashrigg-cluster-token in %s is of type %s, not Opaque: delete it, and the chart makes it again" .Release.Namespace $token.type) }}
+{{- end }}
+{{- if or (not $token) (eq $owner .Release.Name) }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ashrigg-cluster-token
+  labels: {{- include "ashrigg-builder.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+type: Opaque
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Release.Name }}-cluster-token
+  labels: {{- include "ashrigg-builder.labels" . | nindent 4 }}
+rules:
+- apiGroups: [""]
+  resources: [secrets]
+  resourceNames: [ashrigg-cluster-token]
+  verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Release.Name }}-cluster-token
+  labels: {{- include "ashrigg-builder.labels" . | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ .Release.Name }}-cluster-token}
+subjects:
+- {kind: ServiceAccount, name: {{ .Release.Name }}-cluster, namespace: {{ .Release.Namespace }}}
+{{- end }}
+{{- end }}
+{{- if and .Values.cluster.enabled .Values.cluster.snapshot.enabled }}
+{{/* Ashrigg Cluster's in-cluster capture: pods in the
+capture namespace only, and the restore ConfigMap in the Job's own. */}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Release.Name }}-capture
+  namespace: {{ .Values.cluster.snapshot.namespace }}
+  labels: {{- include "ashrigg-builder.labels" . | nindent 4 }}
+rules:
+- apiGroups: [""]
+  resources: [pods]
+  verbs: [create, get, list, watch, delete]
+- apiGroups: [""]
+  resources: [pods/exec]
+  verbs: [create]
+- apiGroups: [""]
+  resources: [secrets]
+  resourceNames: [{{ printf "%s-snapshot-keys" .Release.Name | quote }}]
+  verbs: [get, update]
+{{- /* The sealed snapshots' keys: one Secret of the capture
+namespace, made here so the ServiceAccount needs no create, which can't be
+limited by name; it may get and update this one only. Kept
+on uninstall: restore pods of the snapshots made so far open theirs with it. */}}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ .Release.Name }}-snapshot-keys
+  namespace: {{ .Values.cluster.snapshot.namespace }}
+  labels: {{- include "ashrigg-builder.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+type: Opaque
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Release.Name }}-capture
+  namespace: {{ .Values.cluster.snapshot.namespace }}
+  labels: {{- include "ashrigg-builder.labels" . | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ .Release.Name }}-capture}
+subjects:
+- {kind: ServiceAccount, name: {{ .Release.Name }}-cluster, namespace: {{ .Release.Namespace }}}
+{{- /* The restore manifest's ConfigMap, made here so the ServiceAccount
+needs no create, which can't be limited by name: it may get and patch this
+one only, not every ConfigMap of the namespace. */}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.cluster.snapshot.configMap | default (printf "%s-restore" .Release.Name) }}
+  labels: {{- include "ashrigg-builder.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Release.Name }}-restore-manifest
+  labels: {{- include "ashrigg-builder.labels" . | nindent 4 }}
+rules:
+- apiGroups: [""]
+  resources: [configmaps]
+  resourceNames: [{{ .Values.cluster.snapshot.configMap | default (printf "%s-restore" .Release.Name) | quote }}]
+  verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Release.Name }}-restore-manifest
+  labels: {{- include "ashrigg-builder.labels" . | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ .Release.Name }}-restore-manifest}
+subjects:
+- {kind: ServiceAccount, name: {{ .Release.Name }}-cluster, namespace: {{ .Release.Namespace }}}
+{{- end }}

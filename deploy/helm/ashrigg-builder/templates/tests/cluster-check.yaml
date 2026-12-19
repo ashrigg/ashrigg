@@ -1,0 +1,43 @@
+{{- if and .Values.cluster.enabled .Values.image.repository }}
+# `helm test RELEASE`: Ashrigg Cluster's install checks. A pod made as the build Job's is (its
+# ServiceAccount, security settings, environment and Secrets) runs
+# `ashrigg-cluster check`: the sandbox, the licence, the cluster's ID
+# and nodes, the Roles' rights and the push target's registry, one line
+# each in its log; it fails if any check does, naming the setting.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ .Release.Name }}-cluster-check
+  labels: {{- include "ashrigg-builder.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  restartPolicy: Never
+  serviceAccountName: {{ .Release.Name }}-cluster
+  {{- with .Values.imagePullSecrets }}
+  imagePullSecrets: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- include "ashrigg-builder.podSecurity" . | nindent 2 }}
+  containers:
+  - name: check
+    image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+    imagePullPolicy: {{ .Values.image.pullPolicy }}
+    env:
+    # Values reach the script as variables, never in its text.
+    - {name: REFERENCE, value: {{ .Values.job.reference | default "" | quote }}}
+    - {name: SNAPSHOT_NAMESPACE, value: {{ .Values.cluster.snapshot.namespace | quote }}}
+    {{- include "ashrigg-builder.buildEnv" . | nindent 4 }}
+    securityContext:
+      {{- include "ashrigg-builder.containerSecurity" . | nindent 6 }}
+    command: [/bin/sh, -c]
+    args:
+    - |
+      mkdir -p "$HOME"
+      exec ashrigg-cluster check ${REFERENCE:+--push "$REFERENCE"}
+      {{- if .Values.cluster.snapshot.enabled }} --k8s-namespace "$SNAPSHOT_NAMESPACE" --k8s-key-secret {{ printf "%s-snapshot-keys" .Release.Name | quote }}{{ end }}
+    volumeMounts:
+    {{- include "ashrigg-builder.buildMounts" . | nindent 4 }}
+  volumes:
+  {{- include "ashrigg-builder.buildVolumes" . | nindent 2 }}
+{{- end }}
