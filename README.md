@@ -43,7 +43,7 @@ soon: what this page says about Windows describes that version.
 
 - `run`, snapshots and `compose` need Linux with user namespaces. On
   Windows they run through WSL 2, and on macOS in a small Linux VM that
-  Ashrigg manages. Intel Macs are not checked yet. Ubuntu 23.10 and later
+  Ashrigg manages. Ubuntu 23.10 and later
   need Ashrigg's AppArmor profile, which root loads once.
 - A snapshot belongs to the host that saved it. On another kernel or CPU,
   the first `--snapshot` run saves a new one.
