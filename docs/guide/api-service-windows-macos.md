@@ -1,5 +1,7 @@
 # Use the Docker API service on Windows and macOS
 
+**Ashrigg for Windows is coming soon.** It isn't in this release.
+
 This page shows how the [Docker API service](api-service.md) works on Windows, where it serves a named pipe into WSL 2, and on macOS, where it serves a socket into Ashrigg's VM.
 
 ```powershell skip=Windows only

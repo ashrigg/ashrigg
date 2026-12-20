@@ -35,7 +35,8 @@ C and C++, C# and F#, Ruby, PHP and static sites.
 ## Install
 
 Ashrigg is one binary. [Install](docs/guide/install.md) has the download,
-its checksum and what `run` needs on Linux, Windows and macOS.
+its checksum, and what `run` needs on Linux and macOS. Windows is coming
+soon: what this page says about Windows describes that version.
 [Get started](docs/guide/getting-started.md) builds and runs a first image.
 
 ## Known limitations

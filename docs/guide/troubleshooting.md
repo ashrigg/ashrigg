@@ -179,6 +179,25 @@ container is gone.
 with `ashrigg start NAME`, or run it again after `rm -f`, and look for the
 script or tool that stops it.
 
+### Part of the image left the store while it started
+
+```text
+Error: A layer holding /app left the store while the root was planned; run again
+```
+
+**Cause:** while `run` or a build prepared the container's files, `gc`
+removed one of the image's unpacked layers from the store, or its base
+("The image's base left the store while the root was planned"). That
+happens when the store is above its bound (`ASHRIGG_STORE_MAX_MIB`, 20480
+by default) and a build or push started `gc` in the background, or when
+`ashrigg gc --max-store-mib N` ran in another terminal. It stops rather
+than start the service with some of its files missing.
+
+**Fix:** run the same command again: it unpacks what was removed. If it
+keeps happening, raise the bound (`ASHRIGG_STORE_MAX_MIB`) so the store
+isn't trimmed while you work, and give it the disk space that needs (see
+[the disk is full](#the-disk-is-full)).
+
 ### A connection to a published port is refused
 
 ```text

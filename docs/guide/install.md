@@ -26,7 +26,7 @@ the binary against it before you use it.
 | System | File |
 |---|---|
 | Linux x86_64 and arm64 (glibc 2.28 or newer) | `ashrigg-linux-x86_64`, `ashrigg-linux-arm64` |
-| Windows x86_64 | `ashrigg-windows-x86_64.exe` |
+| Windows x86_64 | coming soon |
 | macOS x86_64 and Apple Silicon | `ashrigg-macos-x86_64`, `ashrigg-macos-arm64` |
 
 ## Install on Linux
@@ -168,41 +168,9 @@ Ashrigg:
 
 ## Install on Windows
 
-1. Download `ashrigg-windows-x86_64.exe` and `SHA256SUMS`.
-2. In PowerShell, run `Get-FileHash` on the binary and compare the result
-   with its line in `SHA256SUMS`.
-
-Or install it with winget or Scoop, which check the download's SHA-256
-for you:
-
-```sh skip=release-download
-winget install Ashrigg.Ashrigg
-```
-
-```sh skip=release-download
-scoop bucket add ashrigg https://github.com/ashrigg/scoop-bucket
-scoop install ashrigg/ashrigg
-```
-
-Ashrigg's Windows binary is not yet code-signed. On a Windows 11 PC with
-Smart App Control turned on, Windows can refuse to start it ("An
-Application Control policy has blocked this file"): Smart App Control
-lets an unsigned program run only when Microsoft's service already
-knows it, and it has no setting that allows one file. On such a PC,
-Ashrigg runs only with Smart App Control turned off (Windows Security,
-App & browser control).
-
-`build` and `push` run natively, except for C and C++, PHP, Ruby gems
-with native extensions, and Rust for the gnu target (see the Rust page
-for when a build targets it, and for its digest): those build in WSL 2, so the
-image is the one Linux builds. `run`, snapshots and `compose` go through WSL 2 too, in
-a distribution that Ashrigg sets up on first use. WSL 2 itself must be
-installed: if it is missing, `run` and `ashrigg doctor` say so, and
-`wsl --install --no-distribution` from an administrator prompt, then a
-restart, installs it. Without it, C and C++ compile natively with zig
-(the image's digest differs from Linux's), PHP and Ruby's native
-extensions are refused, and Rust's gnu target doesn't link (Windows has
-no C compiler for Linux).
+Ashrigg for Windows is coming soon, as a signed download and through
+winget and Scoop. It isn't in this release. Where these guides describe
+Windows, they describe that version.
 
 ## Install on macOS
 
@@ -233,14 +201,14 @@ Homebrew 6 and later refuse a cask from a tap you have not trusted. If
 `brew` says `Refusing to load cask ashrigg/tap/ashrigg from untrusted
 tap`, run `brew trust ashrigg/tap` and install again.
 
-Homebrew marks what it downloads as quarantined, so until the binaries
-are notarized, remove the mark as below, from
-`$(brew --prefix)/Caskroom/ashrigg/`.
-
-Ashrigg's macOS binaries are not yet notarized by Apple. A file
-downloaded with `curl` or `gh` runs as it is. A file downloaded in a web
-browser carries macOS's quarantine mark, and Gatekeeper refuses to open
-it. Check it against `SHA256SUMS` first, then remove the mark:
+Ashrigg's macOS binaries are signed with Ashrigg Software LLC's Developer
+ID and notarized by Apple. A file downloaded with `curl` or `gh` runs as
+it is. A file downloaded in a web browser, or installed with Homebrew,
+carries macOS's quarantine mark, and Gatekeeper checks the notarization
+with Apple the first time it opens, so that first start needs the
+network. On a Mac with no network, check the file against `SHA256SUMS`
+first, then remove the mark (Homebrew's copy is under
+`$(brew --prefix)/Caskroom/ashrigg/`):
 
 ```sh skip=release-download
 xattr -d com.apple.quarantine ashrigg-macos-arm64

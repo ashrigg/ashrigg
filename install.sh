@@ -23,7 +23,7 @@ case "$(uname -s)-$(uname -m)" in
   Linux-aarch64|Linux-arm64) asset=ashrigg-linux-arm64 ;;
   Darwin-x86_64) asset=ashrigg-macos-x86_64 ;;
   Darwin-arm64) asset=ashrigg-macos-arm64 ;;
-  *) echo "install.sh: no Ashrigg release for $(uname -s) $(uname -m); on Windows download ashrigg-windows-x86_64.exe" >&2; exit 1 ;;
+  *) echo "install.sh: no Ashrigg release for $(uname -s) $(uname -m); Ashrigg for Windows is coming soon" >&2; exit 1 ;;
 esac
 if [ "$(id -u)" = 0 ]; then bin=${PREFIX:-/usr/local}/bin; else bin=${PREFIX:-$HOME/.local}/bin; fi
 work=$(mktemp -d)

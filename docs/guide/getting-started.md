@@ -31,7 +31,8 @@ sudo install -m 755 ashrigg-linux-x86_64 /usr/local/bin/ashrigg
 3. Install it on your `PATH`.
 
 `build` and `push` need nothing else. `run` needs an OCI runtime and a few
-other parts on Linux, and a one-time setup on Windows and macOS:
+other parts on Linux, and a one-time setup on macOS (Windows is coming
+soon):
 [Install](install.md) lists them for each system.
 
 ## Check your host
