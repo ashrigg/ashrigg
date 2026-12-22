@@ -12,6 +12,48 @@ ashrigg run -p 8080:8080 .
 `doctor` says what this host can run, `build` builds an image of the
 project in the current directory, and `run` starts it.
 
+## Use it in GitHub Actions
+
+This workflow builds the project in your repository and pushes the image
+to GitHub's registry. It needs no Docker daemon, no login step, and no
+license. Save it as `.github/workflows/image.yml`, and put your own image
+name in `tags`, in lowercase:
+
+```yaml
+name: image
+on: push
+permissions:
+  contents: read
+  packages: write        # push the image and the caches
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ashrigg/ashrigg@eb4885bbb13ae4b062fdc1bbca6fd9e9ef7d61bb # v1.0.1
+        id: image
+        with:
+          context: .
+          tags: ghcr.io/your-org/app:${{ github.sha }}
+          push: true
+      - run: echo "${{ steps.image.outputs.pushed }}"
+```
+
+- **Already using `docker/build-push-action`?** The main inputs are the
+  same, so usually only the `uses:` line changes. If Ashrigg can't build
+  the project and there is a Dockerfile, the action builds it with Docker
+  instead and says so.
+- **Each run also gives you** an SBOM and a provenance statement attached
+  to the pushed image, and a list of known vulnerabilities in the job
+  summary.
+- **The commit after the `@`** fixes both the action and the Ashrigg
+  release it runs. `ashrigg/ashrigg@v1` works too, and moves to each new
+  1.x release by itself.
+- It runs on Linux runners, x86_64 and arm64.
+
+Every input, the caches, and other CI systems:
+[Build in CI](https://ashrigg.com/docs/ashrigg/ci).
+
 ## What it does
 
 - **One layer per locked package.** Each wheel, npm package, jar, gem or
