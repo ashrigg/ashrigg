@@ -39,7 +39,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: ashrigg/ashrigg@v1   # was docker/build-push-action@v6
+      # was docker/build-push-action@v6
+      - uses: ashrigg/ashrigg@eb4885bbb13ae4b062fdc1bbca6fd9e9ef7d61bb # v1.0.1
         id: image
         with:
           context: .
@@ -139,7 +140,7 @@ The job summary says why, and what would let Ashrigg build it.
 `fallback: false` fails the step instead, with the same reasons:
 
 ```yaml
-      - uses: ashrigg/ashrigg@v1
+      - uses: ashrigg/ashrigg@eb4885bbb13ae4b062fdc1bbca6fd9e9ef7d61bb # v1.0.1
         with:
           tags: ghcr.io/your-org/app:${{ github.sha }}
           push: true
@@ -155,7 +156,7 @@ version fail it; the others are listed in the summary. A failed audit never
 goes to the Docker fallback.
 
 ```yaml
-      - uses: ashrigg/ashrigg@v1
+      - uses: ashrigg/ashrigg@eb4885bbb13ae4b062fdc1bbca6fd9e9ef7d61bb # v1.0.1
         with:
           tags: ghcr.io/your-org/app:${{ github.sha }}
           push: true
@@ -169,7 +170,7 @@ goes to the Docker fallback.
 `linux/arm64`; set it for the same image from every runner:
 
 ```yaml
-      - uses: ashrigg/ashrigg@v1
+      - uses: ashrigg/ashrigg@eb4885bbb13ae4b062fdc1bbca6fd9e9ef7d61bb # v1.0.1
         with:
           tags: ghcr.io/your-org/app:${{ github.sha }}
           push: true
@@ -203,7 +204,7 @@ apparmor_parser -r /etc/apparmor.d/ashrigg
 Then pass that binary to the action:
 
 ```yaml
-      - uses: ashrigg/ashrigg@v1
+      - uses: ashrigg/ashrigg@eb4885bbb13ae4b062fdc1bbca6fd9e9ef7d61bb # v1.0.1
         with:
           ashrigg: /usr/local/bin/ashrigg
 ```

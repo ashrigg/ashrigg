@@ -262,7 +262,8 @@ action. It takes the same main inputs, so the `uses:` line is usually the
 only change:
 
 ```yaml
-      - uses: ashrigg/ashrigg@v1   # was docker/build-push-action@v6
+      # was docker/build-push-action@v6
+      - uses: ashrigg/ashrigg@eb4885bbb13ae4b062fdc1bbca6fd9e9ef7d61bb # v1.0.1
         with:
           context: .
           tags: ghcr.io/your-org/app:${{ github.sha }}
