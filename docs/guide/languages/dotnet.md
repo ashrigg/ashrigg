@@ -312,7 +312,7 @@ ashrigg rm -f hello-cs
 
 ```text
 hello-cs
-Hello from Ashrigg (C#, .NET 10.0.15): forty-two
+Hello from Ashrigg (C#, .NET 10.0.16): forty-two
 hello-cs
 ```
 

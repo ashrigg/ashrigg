@@ -13,7 +13,7 @@ and its build settings on EKS too.
 From the chart's directory, with Docker (or Podman), `kubectl` and
 `helm` on a machine that can push to your registry. `REGISTRY` is that
 registry (`registry.example.com/team`), `VERSION` the Ashrigg release
-(`v1.0.0`), and the cluster runs Kubernetes 1.35 or later.
+(`v1.0.1`), and the cluster runs Kubernetes 1.35 or later.
 
 **1. The builder image.** Ashrigg publishes none: build it from
 `builder/Dockerfile` and push it to your registry. It holds Ashrigg (its

@@ -1,12 +1,15 @@
 name: Ashrigg build and push
-description: >
-  Builds an OCI image with Ashrigg (no Docker daemon, no Dockerfile) and
-  pushes it, with the shared layer cache and the Go/Rust compile cache kept in
-  an OCI registry (GHCR through the workflow's token by default). Takes
-  docker/build-push-action's context, file, tags, push, build-args, target and load;
-  a Dockerfile without ashrigg.yaml is translated by `ashrigg init`.
-  When Ashrigg cannot build the project and there is a Dockerfile, it
-  builds with docker/build-push-action instead (`fallback`).
+description: Build and push container images without a Docker daemon or Dockerfile, with a shared layer cache in your registry.
+# Builds an OCI image with Ashrigg (no Docker daemon, no Dockerfile) and
+# pushes it, with the shared layer cache and the Go/Rust compile cache kept in
+# an OCI registry (GHCR through the workflow's token by default). Takes
+# docker/build-push-action's context, file, tags, push, build-args, target and load;
+# a Dockerfile without ashrigg.yaml is translated by `ashrigg init`.
+# When Ashrigg cannot build the project and there is a Dockerfile, it
+# builds with docker/build-push-action instead (`fallback`).
+branding:
+  icon: package
+  color: black
 inputs:
   context:
     description: Project directory (build-push-action's `context`; a path, not a Git URL). Empty uses `path`.
@@ -116,12 +119,12 @@ inputs:
     description: >
       Release of Ashrigg to download (a tag such as v1.0.0, or `latest`, the
       newest release that is not a pre-release), its SHA-256 checked against
-      the release's SHA256SUMS. Empty: the release the action's ref names
-      (`@v1.0.0` that release, `@v1` the newest v1 release); for any other
-      ref, or a local `uses: ./`, built from the action's own source with
-      cargo (cached) where it has one, else `latest`. `source` builds from it.
-      A binary given in `ashrigg`, or built from source, is not checked
-      against SHA256SUMS.
+      the release's SHA256SUMS. Empty: the release this commit of the action
+      was published with, checked against the SHA-256 in the action itself,
+      so a commit pin fixes the binary too; in a copy that names no release,
+      built from the action's own source with cargo (cached). `source` builds
+      from it. A binary given in `ashrigg`, or built from source, is not
+      checked.
     default: ""
   release-token:
     description: >
@@ -177,6 +180,12 @@ runs:
         ACTION_REPOSITORY: ${{ github.action_repository }}
         ACTION_PATH: ${{ github.action_path }}
         GH_TOKEN: ${{ inputs.release-token }}
+        # The release this commit of the action runs, and its files' SHA-256:
+        # written in when it is released. Empty in the source it is made from.
+        PINNED_RELEASE: v1.0.1
+        PINNED_SHA256: |
+          733adf63254928075c2015df5a26687eb45d7a207b17858b8c13035d2d6e095a  ashrigg-linux-arm64
+          68a5674e79f63d4e912857dca7fd2523a6bf61a365ffb3811fcd1d110749115f  ashrigg-linux-x86_64
         SOURCE: ${{ github.action_path }}
         CARGO_TARGET_DIR: ${{ runner.temp }}/ashrigg-target
         RUST_VERSION: 1.99.0
@@ -195,11 +204,16 @@ runs:
         esac
         repo=${repo:-${ACTION_REPOSITORY:-$GITHUB_REPOSITORY}}
         if [ -z "$ASHRIGG_BIN" ] && [ -z "$VERSION" ]; then
-          case "$ref" in
-            v[0-9]*.[0-9]*.[0-9]*) VERSION=$ref ;;
-            v[0-9]*) VERSION=major:$ref ;;
-            *) if [ -f "$SOURCE/Cargo.toml" ]; then VERSION=source; else VERSION=latest; fi ;;
-          esac
+          # The action's own release, whatever the ref (`@v1` too: that tag
+          # moves to each release's commit). Without one, by the ref.
+          if [ -n "$PINNED_RELEASE" ]; then VERSION=$PINNED_RELEASE
+          else
+            case "$ref" in
+              v[0-9]*.[0-9]*.[0-9]*) VERSION=$ref ;;
+              v[0-9]*) VERSION=major:$ref ;;
+              *) if [ -f "$SOURCE/Cargo.toml" ]; then VERSION=source; else VERSION=latest; fi ;;
+            esac
+          fi
         fi
         if [ -z "$ASHRIGG_BIN" ] && [ "$VERSION" != source ]; then
           case "$(uname -m)" in
@@ -246,8 +260,16 @@ runs:
               curl -fsSL --retry 3 -o "$release/$file" "$base/$file" || { echo "::error::Cannot download $base/$file (without a release-token only a public repository's releases can be read)"; exit 1; }
             done
           fi
-          sums=$(grep -E "^[0-9a-f]{64}  $asset\$" "$release/SHA256SUMS") || { echo "::error::$asset is not in the release's SHA256SUMS"; exit 1; }
-          (cd "$release" && printf '%s\n' "$sums" | sha256sum -c -)
+          # The action's own release is checked against the action's own
+          # SHA-256: a changed release cannot bring its own SHA256SUMS.
+          sumsof="the release's SHA256SUMS"
+          if [ -n "$PINNED_RELEASE" ] && [ "$VERSION" = "$PINNED_RELEASE" ]; then
+            printf '%s\n' "$PINNED_SHA256" > "$release/SHA256SUMS"
+            sumsof="the action"
+          fi
+          sums=$(grep -E "^[0-9a-f]{64}  $asset\$" "$release/SHA256SUMS") || { echo "::error::$asset is not in $sumsof"; exit 1; }
+          (cd "$release" && printf '%s\n' "$sums" | sha256sum -c -) || { echo "::error::$asset does not match its SHA-256 in $sumsof: the download is damaged or not that release's, and nothing was installed"; exit 1; }
+          echo "Checked against the SHA-256 in $sumsof"
           ASHRIGG_BIN="$release/$asset"
         elif [ -z "$ASHRIGG_BIN" ]; then
           # The workflows' Rust (their RUST_VERSION), not the runner's, and

@@ -18,7 +18,7 @@ publishing its port 8080 on `127.0.0.1:8080`.
 Ashrigg is one binary. On Linux x86_64:
 
 ```sh skip=release-download
-version=v1.0.0
+version=v1.0.1
 base=https://github.com/ashrigg/ashrigg/releases/download/$version
 curl -fsSLO "$base/ashrigg-linux-x86_64"
 curl -fsSLO "$base/SHA256SUMS"
@@ -43,7 +43,7 @@ platform. It changes nothing, and it exits 1 when something `run` needs is
 missing. On a Linux host with everything in place:
 
 ```text
-ashrigg 1.0.0 on linux/x86_64, kernel 6.8.0
+ashrigg 1.0.1 on linux/x86_64, kernel 6.8.0
 ok      runtime          /usr/bin/crun (crun version 1.14.1)
 ok      user namespaces  unprivileged user namespaces allowed
 ok      subordinate IDs  65536 UIDs from 100000, 65536 GIDs from 100000, newuidmap/newgidmap present

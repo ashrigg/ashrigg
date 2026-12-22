@@ -32,7 +32,7 @@ ashrigg provenance app-layout --project app
     },
     "runDetails": {
       "builder": {
-        "id": "ashrigg/1.0.0"
+        "id": "ashrigg/1.0.1"
       }
     }
   },

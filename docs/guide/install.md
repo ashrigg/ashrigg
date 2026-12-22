@@ -6,7 +6,7 @@ Ashrigg is one binary. On Linux, download it with the release's
 `SHA256SUMS` file, check it, and install it:
 
 ```sh skip=release-download
-version=v1.0.0
+version=v1.0.1
 base=https://github.com/ashrigg/ashrigg/releases/download/$version
 curl -fsSLO "$base/ashrigg-linux-x86_64"
 curl -fsSLO "$base/SHA256SUMS"
@@ -40,7 +40,7 @@ Ashrigg's install script, `install.sh` in the `ashrigg/ashrigg`
 repository, does the same for the machine it runs on: it downloads and
 checks the binary, installs it with the `ashr` link, and loads the
 AppArmor profile where the host needs one. Without an argument it installs
-the latest release; `sh install.sh v1.0.0` installs that one:
+the latest release; `sh install.sh v1.0.1` installs that one:
 
 ```sh skip=release-download
 curl -fsSLO https://raw.githubusercontent.com/ashrigg/ashrigg/main/install.sh
@@ -89,7 +89,7 @@ host's crun is not the distribution's `/usr/bin/crun`. It attaches to
 installing it needs root:
 
 ```sh skip=needs-root
-curl -fsSLO "https://github.com/ashrigg/ashrigg/releases/download/v1.0.0/ashrigg.apparmor"
+curl -fsSLO "https://github.com/ashrigg/ashrigg/releases/download/v1.0.1/ashrigg.apparmor"
 sudo install -m 644 ashrigg.apparmor /etc/apparmor.d/ashrigg
 sudo apparmor_parser -r /etc/apparmor.d/ashrigg
 ```
@@ -134,7 +134,7 @@ The lines between depend on the host. On a Linux host with everything in
 place, each reads `ok`:
 
 ```text
-ashrigg 1.0.0 on linux/x86_64, kernel 6.8.0
+ashrigg 1.0.1 on linux/x86_64, kernel 6.8.0
 ok      runtime          /usr/bin/crun (crun version 1.14.1)
 ok      user namespaces  unprivileged user namespaces allowed
 ok      subordinate IDs  65536 UIDs from 100000, 65536 GIDs from 100000, newuidmap/newgidmap present
@@ -160,7 +160,7 @@ ashrigg version
 
 ```text
 Ashrigg:
- Version:      1.0.0
+ Version:      1.0.1
  Built:        …
  OS/Arch:      linux/amd64
  API version:  1.44 (`ashrigg system service`)
@@ -177,7 +177,7 @@ Windows, they describe that version.
 Download with the terminal, check the binary and install it:
 
 ```sh skip=release-download
-version=v1.0.0
+version=v1.0.1
 base=https://github.com/ashrigg/ashrigg/releases/download/$version
 curl -fsSLO "$base/ashrigg-macos-arm64"
 curl -fsSLO "$base/SHA256SUMS"

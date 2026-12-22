@@ -13,7 +13,7 @@ ashrigg verify ghcr.io/my-org/app:1 --project app
 ```
 
 ```text
-[verify] linux/amd64 sha256:…: statement by ashrigg/1.0.0
+[verify] linux/amd64 sha256:…: statement by ashrigg/1.0.1
 [verify] app: the project tree and its 2 lockfiles hash as recorded
 [verify] …/app:1: verified
 ```

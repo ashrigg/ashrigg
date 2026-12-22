@@ -26,7 +26,7 @@ Prepared with Ashrigg for Example Ltd (license L-1)
 
 Third-party notices for alpine:3.21
 Image: sha256:2d8a11041a92082ba21e364dec73559ce44f1de69b60fa68315f6d3774e59117
-Written by ashrigg-1.0.0 from the image's own files: each package its SBOM lists, its
+Written by ashrigg-1.0.1 from the image's own files: each package its SBOM lists, its
 declared licence, and the licence, copying, notice and copyright files it ships.
 15 packages, 0 of them with such files.
 

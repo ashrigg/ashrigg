@@ -580,12 +580,16 @@ or an image saved with `ashrigg save` (`ashrigg load` reads it)
 ```text
 Download failed: https://… answered HTTP 618, not a success, 5 times (…)
 Download failed: https://…: objects.githubusercontent.com sent nothing for 300 s (…)
+Download failed: https://…: the answer stopped before its end, 5 times
 ```
 
 **Cause:** the server answered with a status that is neither a success
 nor an error (GitHub's release CDN's 618 with a cut body), tried 5 times;
-or it sent nothing for 300 s, which isn't tried again. The file itself
-hasn't changed.
+or it sent nothing for 300 s, which isn't tried again; or its answer
+broke off partway every time it was asked. A server error (5xx) or a
+"too many requests" (429) is also asked again a few times before the
+download fails.
+Nothing from a cut answer is kept. The file itself hasn't changed.
 
 **Fix:** try again later.
 

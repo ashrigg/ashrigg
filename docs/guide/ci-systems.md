@@ -57,7 +57,7 @@ stays on the agent between builds, so no cache plugin is needed.
 pipeline {
     agent { label 'ashrigg' }
     environment {
-        ASHRIGG_VERSION = 'v1.0.0'
+        ASHRIGG_VERSION = 'v1.0.1'
         ASHRIGG_DOWNLOAD = 'https://github.com/ashrigg/ashrigg/releases/download'
         REGISTRY = 'registry.example.com'
         IMAGE = "${REGISTRY}/team/app:${env.GIT_COMMIT}"
@@ -123,7 +123,7 @@ pool:
   vmImage: ubuntu-24.04
 
 variables:
-  ASHRIGG_VERSION: v1.0.0
+  ASHRIGG_VERSION: v1.0.1
   ASHRIGG_DOWNLOAD: https://github.com/ashrigg/ashrigg/releases/download
   REGISTRY: myregistry.azurecr.io
   IMAGE: $(REGISTRY)/team/app:$(Build.SourceVersion)
@@ -183,7 +183,7 @@ jobs:
     machine:
       image: ubuntu-2404:current
     environment:
-      ASHRIGG_VERSION: v1.0.0
+      ASHRIGG_VERSION: v1.0.1
       ASHRIGG_DOWNLOAD: https://github.com/ashrigg/ashrigg/releases/download
       REGISTRY: registry.example.com
       ASHRIGG_CACHE: /home/circleci/.cache/ashrigg
@@ -258,7 +258,7 @@ pipelines:
         caches:
           - ashrigg
         script:
-          - export ASHRIGG_VERSION=v1.0.0
+          - export ASHRIGG_VERSION=v1.0.1
           - export ASHRIGG_DOWNLOAD=https://github.com/ashrigg/ashrigg/releases/download
           - export REGISTRY=registry.example.com
           - |
@@ -285,7 +285,7 @@ plugin is needed. `$$` is how Buildkite writes a `$` for the shell.
 
 ```yaml
 env:
-  ASHRIGG_VERSION: v1.0.0
+  ASHRIGG_VERSION: v1.0.1
   ASHRIGG_DOWNLOAD: https://github.com/ashrigg/ashrigg/releases/download
   REGISTRY: registry.example.com
 

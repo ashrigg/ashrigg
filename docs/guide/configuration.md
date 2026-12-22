@@ -109,7 +109,7 @@ ashrigg build .
 | `args` | Its arguments: the image's `Cmd`, which arguments given to `run` replace | `args: [--workers, "4"]` |
 | `port` | The port it listens on (without it: 8080, or the `Dockerfile`'s `EXPOSE` when there is no `ashrigg.yaml`) | `port: 5000` |
 | `env` | Environment variables of the image | `env: { LOG_CHANNEL: stderr }` |
-| `base` | A base image by digest (`name@sha256:…`) instead of the one Ashrigg picks | `base: debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2` |
+| `base` | A base image by digest (`name@sha256:…`) instead of the one Ashrigg picks | `base: debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979` |
 | `health` | An HTTP path for the readiness probe of the Deployment that `--k8s-manifest` writes ([Kubernetes](kubernetes.md)) | `health: /healthz` |
 
 ## Set up the image

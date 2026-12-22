@@ -50,9 +50,14 @@ jobs:
 ```
 
 The action logs in to GHCR with the workflow's `GITHUB_TOKEN`, which needs
-`packages: write` to push. GHCR needs no login step. `@v1` is the newest v1
-release that is not a pre-release; pin `@v1.0.0` for a fixed one. A commit
-pin fixes only the action's own steps: set `version:` to a release too.
+`packages: write` to push. GHCR needs no login step.
+
+A full commit after the `@` fixes both the action and the Ashrigg release
+it runs: the action holds the SHA-256 of that release's binaries, and
+refuses a download that differs. Dependabot and Renovate update the commit
+and the version in the comment beside it. `@v1` works too and moves to each
+new 1.x release by itself, but a tag can be moved, so a commit is the safer
+choice.
 
 What one run produces:
 
@@ -100,7 +105,7 @@ neither, Ashrigg detects the project as `ashrigg build` does.
 | `layer-cache` | the shared layer cache's repository; default `<registry>/<owner>/<repo>/ashrigg-layers:<tag>`; `none` disables it | `layer-cache: none` |
 | `compile-cache` | the Go and Rust compile cache's repository; default `<registry>/<owner>/<repo>/ashrigg-compile:<tag>`; `none` disables it | `compile-cache: none` |
 | `push-caches` | `auto`: only `push` events on the default branch write the caches; or `true`, `false` | `push-caches: true` |
-| `version` | the Ashrigg release to download (a tag or `latest`), checked against its `SHA256SUMS`; empty: the release the action's ref names (`@v1.0.0`, `@v1`); for any other ref, `latest` | `version: v1.0.0` |
+| `version` | the Ashrigg release to download (a tag or `latest`), checked against its `SHA256SUMS`; empty (recommended): the release this commit of the action was published with, checked against the SHA-256 in the action | `version: v1.0.0` |
 | `ashrigg` | a path to an `ashrigg` binary; overrides `version` | `ashrigg: /usr/local/bin/ashrigg` |
 | `fallback` | `true`: the Docker fallback below; `false` fails the step instead | `fallback: false` |
 | `sbom` | `true` attaches an SPDX SBOM to each pushed image (`push --sbom`); `false` attaches none | `sbom: false` |

@@ -19,7 +19,7 @@ The lines between depend on the host. On one that has everything, each
 reads `ok`:
 
 ```text
-ashrigg 1.0.0 on linux/x86_64, kernel 7.0.0-1020-azure
+ashrigg 1.0.1 on linux/x86_64, kernel 7.0.0-1020-azure
 ok      runtime          /usr/bin/crun (crun version 1.14.1)
 ok      user namespaces  unprivileged user namespaces allowed
 ok      subordinate IDs  65536 UIDs from 165536, 65536 GIDs from 165536, newuidmap/newgidmap present
